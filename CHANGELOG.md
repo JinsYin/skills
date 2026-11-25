@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **addyspec `fast` 范围检查先按路径/grep 止损**：收紧 `skills/addyspec/references/fast.md` 第 2 步，要求先仅凭 grep 与路径评估受影响文件数、在通过护栏前推迟整文件读取与其他 skill 加载，并在超护栏时立即停止建议升级 `/addyspec quick`、`Within guardrails` 分支再检查目标文件 `git status --short`，避免超范围升级回合重复膨胀为高 Token 探索。
+
 ### Fixed
 
 - **addyspec `quick` 文档提交暂存范围**：`references/quick.md` 保持第 3 步纯代码提交不变，改为在第 5 步 `docs(quick)` 提交中明确一并暂存已更新的项目约定日志（如 `CHANGELOG.md`、`PROMPTS.md`），对齐 `setup-rules` 文档/日志合并提交约定并保留干净代码回滚（#60）。
