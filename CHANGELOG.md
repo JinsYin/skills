@@ -8,6 +8,8 @@
 
 ### Changed
 
+- **addyspec `debug` 修复前先确认方案**：`SKILL.md` 的 `Dispatch` 第 4 步恢复 `local` 行遵循 `Supplements` 并将 `Supplements` 范围扩展至全部命令，新增 `debug` 补充规则——先汇报根因与修复选项，除非用户明确要求直接修复，否则等待确认后再修改文件或提交。
+
 - **addyspec `fast` 范围检查先按路径/grep 止损**：收紧 `skills/addyspec/references/fast.md` 第 2 步，要求先仅凭 grep 与路径评估受影响文件数、在通过护栏前推迟整文件读取与其他 skill 加载，并在超护栏时立即停止建议升级 `/addyspec quick`、`Within guardrails` 分支再检查目标文件 `git status --short`，避免超范围升级回合重复膨胀为高 Token 探索。
 
 ### Fixed
