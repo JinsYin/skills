@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [v1.0.0] - 2026-11-30
+
 ### Added
 
 - **addyspec `fast` 子命令**：对标 `gsd-fast` 新增本地内联子命令 `/addyspec fast [args]`（无上游 skill 依赖，`references/fast.md` 不受 `scripts/sync.sh` 覆盖），面向 ≤3 文件的琐碎改动提供读代码门禁（超范围或涉及后端值语义时提示升级 `/addyspec quick`）、编辑前目标文件脏状态检查、精准文件原子提交，以及在 `tasks/quick/README.md` 已存在时追加单行 `fast` 记录并单独提交；`SKILL.md` 将 `description` 与引言统一为 `local commands`、`Dispatch` 第 3 步兼容空 `Skills` 列；`setup-rules` 的 `addy.md` 同步注明琐碎 fast 改动跳过 `/ponytail full`。
@@ -297,7 +299,8 @@
 - **GSX Thin Front-Door (20 个 skills)**：包含 `gsx-*` 全套技能，包裹 GSD 命令并接入 Context7 文档核对校验门禁。
 - **通用工具**：`doc-to-md` Markdown 内容转换技能。
 
-[Unreleased]: https://github.com/JinsYin/skills/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/JinsYin/skills/compare/v1.0.0...HEAD
+[v1.0.0]: https://github.com/JinsYin/skills/compare/v0.10.0...v1.0.0
 [v0.10.0]: https://github.com/JinsYin/skills/compare/v0.9.0...v0.10.0
 [v0.9.0]: https://github.com/JinsYin/skills/compare/v0.8.0...v0.9.0
 [v0.8.0]: https://github.com/JinsYin/skills/compare/v0.7.0...v0.8.0
