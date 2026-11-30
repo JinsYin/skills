@@ -1373,14 +1373,6 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
                         "summary": f"Install Superpowers subagents for `{tool}` (`.{tool}/` exists).",
                     }
                 )
-    if lock_data is not None and "skillsw" not in installed_adapters:
-        suggestions.append(
-            {
-                "kind": "add_adapter",
-                "id": "skillsw",
-                "summary": "Install `skillsw` (`skills-lock.json` exists in project).",
-            }
-        )
     if sensitive_state["mode"] == "legacy":
         suggestions.append(
             {
@@ -1679,7 +1671,7 @@ def build_plan(
             }
         )
 
-    # 2. Adapters, subagents, skillsw, proto template
+    # 2. Adapters, subagents, proto template
     for aid in adapters:
         for f in catalog["adapters"][aid]["files"]:
             plan_static_copy(f["target"], SKILL_DIR / f["source"], executable=bool(f.get("executable", False)))

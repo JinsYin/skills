@@ -29,4 +29,4 @@
 
 ### Skills
 
-- `skills-lock.json` is source of truth for installed skills, which may be gitignored. If it exists but `.agents/skills/` is missing (fresh clone, new worktree), restore before relying on skills: `./skillsw clean install`; without `skillsw`, `npx skills@latest experimental_install` (`.agents/skills/` only).
+- `skills-lock.json` is source of truth for installed skills (may be gitignored). When it exists and `.agents/skills/` missing (fresh clone, new worktree), restore before relying on skills: `skillsw install --clean` (or `./skillsw install --clean`; install [skills-wrapper](https://github.com/JinsYin/skills-wrapper) via `npm i -g skillsw`, `npx skillsw@latest`, or `./skillsw`; fallback `npx skills@latest install -a universal claude-code`).

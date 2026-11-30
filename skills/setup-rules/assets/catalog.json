@@ -174,16 +174,6 @@
           "target": "GEMINI.md"
         }
       ]
-    },
-    "skillsw": {
-      "label": "skillsw (npx skills wrapper)",
-      "files": [
-        {
-          "source": "assets/skillsw",
-          "target": "skillsw",
-          "executable": true
-        }
-      ]
     }
   },
   "superpowers_bundles": {

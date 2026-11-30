@@ -1,6 +1,6 @@
 ---
 name: setup-rules
-description: "Install or update project agent conventions, tool adapters, `skillsw`, and sensitive-access guards: `setup-rules` (initial interactive setup), `setup-rules update` (inspect project, suggest additions/refreshes, adjust interactively), `setup-rules auto-update` (silent refresh after `setup-rules` changes, e.g. Skill Workflow sync). Not for reviewing or hand-editing `CLAUDE.local.md`."
+description: "Install or update project agent conventions, tool adapters, and sensitive-access guards: `setup-rules` (initial interactive setup), `setup-rules update` (inspect project, suggest additions/refreshes, adjust interactively), `setup-rules auto-update` (silent refresh after `setup-rules` changes, e.g. Skill Workflow sync). Not for reviewing or hand-editing `CLAUDE.local.md`."
 ---
 
 # setup-rules
@@ -26,7 +26,7 @@ Assemble, never author. `assets/catalog.json` owns convention order, summaries, 
 
 **2. Interview.** State in one line that `Core` is always included (language, safety, Git, CHANGELOG & PROMPTS, skills restore); skip printing `core.md`. Ask at most 4 grouped questions in Round 1:
 1. **Optional conventions** (multi-select): list `engineering` and `sdd` groups from `inspect`'s `catalog.conventions` with summaries.
-2. **Adapters & `skillsw`** (multi-select): list all `catalog.adapters` (note `cursor_model_policy` is independent of `.cursor/agents/`).
+2. **Adapters** (multi-select): list all `catalog.adapters` (note `cursor_model_policy` is independent of `.cursor/agents/`).
 3. **Sensitive-access guard**: Default (`.env`, `.env.dev`, `.env.test`, `.env.prod`; + `.worktrees/deploy` & `deploy` branch when `devops` selected), Default + custom opt-outs/additions, or Skip. If `global_shim.status` is `up_to_date`, note already installed; else ask whether to install/refresh recommended `~/` global shim.
 4. **Git tracking**: Default (ignore `skills/` under applicable `.<tool>/`, `.agent/`, `.agents/`; ignore `/.worktrees/` if `design`/`devops`; sync `.worktreeinclude` and `.cursor/worktrees.json` when `skills-lock.json` exists) or Custom per directory.
 
@@ -37,7 +37,7 @@ Ask Round 2 only for triggered branches:
 
 **3. Plan & Confirm.** Pipe config JSON to `python3 <skill-dir>/scripts/setup_rules.py plan [--root <path>] --config-stdin`. If `worktree_branch_offers` non-empty, offer linking each worktree's branch into `branches`. Show compact manifest: outputs, `conflicts`, sensitive targets + `~/` shim + `external_settings`, Git ignores/untracks/warnings, and skills-lock worktree sync. Done when user confirms manifest and every listed conflict.
 
-**4. Apply & Report.** Pipe confirmed config JSON to `python3 <skill-dir>/scripts/setup_rules.py apply [--root <path>] --config-stdin [--overwrite | --overwrite-paths <p1,p2>]`. Stop and surface `validation.failures` if `ok` is false. Report changes, protected targets, `validation`, `warnings`, `limitations`, and Git decisions; if `skills_ignored` true, point to Core's `### Skills` restore command for fresh clones.
+**4. Apply & Report.** Pipe confirmed config JSON to `python3 <skill-dir>/scripts/setup_rules.py apply [--root <path>] --config-stdin [--overwrite | --overwrite-paths <p1,p2>]`. Stop and surface `validation.failures` if `ok` is false. Report changes, protected targets, `validation`, `warnings`, `limitations`, and Git decisions; if `skills_ignored` true, point to Core's `### Skills` restore command and suggest installing [skills-wrapper](https://github.com/JinsYin/skills-wrapper) (`npm i -g skillsw`, `npx skillsw@latest`, or project `./skillsw`).
 
 ## Update (`setup-rules update`)
 
@@ -45,7 +45,7 @@ Ask Round 2 only for triggered branches:
 
 **2. Review & Ask.** Present compact digest from `inspect`:
 - Installed conventions (plus preserved `custom_h2_sections`), adapters, Superpowers bundles, sensitive-access state, and `drift`.
-- Inferred `suggestions` (conventions hinted by `skills-lock.json`/paths, missing `skillsw`, Superpowers bundles for existing `.<tool>/`, legacy sensitive migration, missing/outdated `~/` shim, DevOps deploy targets, skills-lock worktree sync).
+- Inferred `suggestions` (conventions hinted by `skills-lock.json`/paths, Superpowers bundles for existing `.<tool>/`, legacy sensitive migration, missing/outdated `~/` shim, DevOps deploy targets, skills-lock worktree sync).
 - Remaining unselected catalog items.
 
 Ask how user wants to proceed: refresh installed only, apply suggested additions + refresh, or customize (add/remove conventions, adapters, sensitive targets, Git tracking). Clarify ambiguous custom items before planning.
@@ -70,7 +70,7 @@ Refresh installed items from current assets without asking: pre-authorizes overw
 {
   "conventions": ["core", "design", "devops", "addy"],
   "preserve_custom_sections": false,
-  "adapters": ["cursor_general_purpose", "cursor_model_policy", "antigravity", "skillsw"],
+  "adapters": ["cursor_general_purpose", "cursor_model_policy", "antigravity"],
   "superpowers_bundles": ["claude", "codex", "cursor"],
   "sensitive": {
     "enabled": true,
