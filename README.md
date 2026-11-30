@@ -15,7 +15,7 @@ npx skills@latest add jinsyin/skills
 | `frontend-ui-best-practices` | 前端技术栈、项目结构与文档规范 |
 | `ui-ux-best-practices` | 后台管理界面 UI/UX 规范 |
 | `devops-best-practices` | DevOps 运维规范 |
-| `doc-writing-best-practices` | 文档编写规范 |
+| `doc-style` | 文档编写规范 |
 | `spring-boot-best-practices` | Spring Boot 开发规范 |
 | `setup-rules` | 安装 Agent 约定与适配器配置 |
 | `ideate` | 澄清产品想法并整理为方案文档 |

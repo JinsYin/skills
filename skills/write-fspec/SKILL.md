@@ -79,5 +79,5 @@ Unconfirmed → stays `draft`; `CURRENT.md` and CHANGELOG untouched.
 
 ## Related skills
 
-- Markdown style: `doc-writing-best-practices`.
+- Markdown style: `doc-style`.
 - Interaction conventions (validation timing, overlay reset, destructive confirmation, pagination, formats): `ui-ux-best-practices` wins over anything spec invents.
