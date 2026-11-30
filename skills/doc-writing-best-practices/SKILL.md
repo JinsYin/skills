@@ -1,6 +1,6 @@
 ---
 name: doc-writing-best-practices
-description: 中文技术文档的写作规范。涵盖中西文混排的空格与标点、标题层级与代码块标注、表格与列表的取舍、以及"写清为什么"和"示例可直接抄用"的内容要求。在编写或修改 README、设计文档、运维手册、变更说明、注释块等任何面向人阅读的中文技术文档时使用——尤其是产出 Markdown 文件、写提交说明、或整理已有文档时。
+description: "Chinese technical doc rules: copy-ready examples, rationale (why not just what), heading hierarchy, code-fence language tags, reference links, tables vs. lists, CJK-Latin/number spacing, and full-width punctuation. Use when writing, editing, reviewing, or tidying human-facing Chinese technical docs — READMEs, design docs, runbooks, changelogs, Markdown files, doc comments, or commit descriptions."
 license: MIT
 metadata:
   author: JinsYin
@@ -9,64 +9,58 @@ metadata:
 
 # Doc Writing Best Practices
 
-中文技术文档的规范集，9 条规则分 3 类。
+Chinese technical doc rules: 9 rules, 3 categories, ordered by **consequence of violation**.
 
-## 如何使用本 skill
+## How to use this skill
 
-规则总量小，可以先读索引再按需取；若正在集中整理一批文档，直接通读 `AGENTS.md` 也不贵。
+Small ruleset: match task in routing table or index, read matching `rules/<id>.md`. Batch doc tidy: reading full `AGENTS.md` is cheap.
 
-| 你在做什么 | 先读 |
+| What you are doing | Read first |
 |---|---|
-| 写任何中文文档 | `cjk-*`（3 条，成本最低收益最直接） |
-| 写 README / 设计文档 | `content-*`、`struct-heading-no-skip`；链接多时 `struct-reference-links` |
-| 写运维手册 / 操作步骤 | `content-example-copy-ready`、`struct-code-fence-language` |
-| 整理已有文档 | 全部 |
+| Write any Chinese doc | `cjk-*` (3 rules — lowest cost, immediate payoff) |
+| Write README / design doc | `content-*`, `struct-heading-no-skip`; add `struct-reference-links` if > 5 links or repeated targets |
+| Write runbook / procedure | `content-example-copy-ready`, `struct-code-fence-language` |
+| Tidy existing docs | All (`AGENTS.md`) |
 
-## 这类规范的共性
+Docs fail silently without compiler — check explicitly before finish. Done when every applicable rule holds in edited doc; record project exceptions in project `CLAUDE.md`.
 
-文档的失效方式和代码不同：**没有编译器会告诉你写错了**。排版不一致、示例抄不动、缺少"为什么"——这些都不会报错，只会让读者慢慢地不再信任这份文档。
+## Categories and impact
 
-而一份过期或含糊的文档比没有文档更糟：它会被信任，然后把人带偏。
+Ordered by consequence of violation, not frequency (`cjk-*` applies most often, lightest consequence):
 
-## 分类与影响级别
-
-| 优先级 | 分类 | 影响 | 前缀 | 条数 |
+| Priority | Category | Impact | Prefix | Rules |
 |---|---|---|---|---|
-| 1 | 内容质量 | HIGH | `content-` | 2 |
-| 2 | 文档结构 | MEDIUM | `struct-` | 4 |
-| 3 | 中文排版 | MEDIUM | `cjk-` | 3 |
+| 1 | Content quality | HIGH | `content-` | 2 |
+| 2 | Document structure | MEDIUM | `struct-` | 4 |
+| 3 | Chinese typography | MEDIUM | `cjk-` | 3 |
 
-排序按影响，不按阅读顺序——`cjk-*` 最常用但后果最轻。
+## Rule index
 
-## 规则索引
+### 1. Content quality (HIGH)
 
-### 1. 内容质量（HIGH）
+- `content-example-copy-ready` — Realistic, paste-and-run values; placeholders get copied wrong in reader environment
+- `content-why-not-just-what` — State why alongside what so readers judge if rule still applies when context shifts
 
-- `content-example-copy-ready` — 示例用真实值、可直接粘贴执行；占位符会被抄错，且错在读者的环境里
-- `content-why-not-just-what` — 写清为什么，只写"怎么做"的文档在情况变化时无法判断是否还适用
+### 2. Document structure (MEDIUM)
 
-### 2. 文档结构（MEDIUM）
+- `struct-code-fence-language` — Tag every fenced code block with language; wrong tags mislead worse than none; plain output uses `text`
+- `struct-heading-no-skip` — Step headings one level at a time, one H1 per doc, cap depth at H4
+- `struct-reference-links` — Use reference links when doc has > ~5 links or repeated targets; group definitions at end
+- `struct-table-vs-list` — Tables for shared dimensions, lists otherwise; keep table cells to 1–2 sentences
 
-- `struct-code-fence-language` — 代码块必须标语言；标错比不标更糟，纯输出显式标 `text`
-- `struct-heading-no-skip` — 层级不跳级、一篇一个 H1、深度控制在 H4 内
-- `struct-reference-links` — 链接超过约 5 个或有重复目标时用参考链接，定义集中文末分组
-- `struct-table-vs-list` — 有共同维度用表格、无共同维度用列表；表格里不放长段落
+### 3. Chinese typography (MEDIUM)
 
-### 3. 中文排版（MEDIUM）
+- `cjk-latin-spacing` — Half-width space between Chinese text and Latin letters or inline code; stay consistent across doc
+- `cjk-number-spacing` — Half-width space between Chinese text and Arabic numerals
+- `cjk-punctuation` — Full-width punctuation in Chinese sentences; decide by paragraph primary language, not whole doc
 
-- `cjk-latin-spacing` — 中文与西文、行内代码之间加空格；一致性比选哪一种更重要
-- `cjk-number-spacing` — 中文与数字之间加空格
-- `cjk-punctuation` — 中文句子用全角标点；判据是这一段的主语言，不是整篇文档
+## Relationship to project conventions
 
-## 与项目规范的关系
+Cross-project baseline. Project glossaries, platform names, and external copy tone belong in project `CLAUDE.md`, not here. Project conventions win on conflict.
 
-本 skill 是**跨项目通用基线**。具体的术语表、平台称谓、对外文案口径属于项目事实，应写在项目的 `CLAUDE.md`，不要写进这里。
+## Full compiled version & maintenance
 
-冲突时以项目自身的约定为准。
-
-## 维护
-
-改动 `rules/` 后必须重新生成全量版：
+Read `AGENTS.md` when full ruleset needed at once. Generated from `rules/` by `scripts/build.sh` — **never edit by hand**. Rebuild after editing `rules/`:
 
 ```bash
 bash scripts/build.sh

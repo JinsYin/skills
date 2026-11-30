@@ -1,21 +1,21 @@
 ---
-title: 写清为什么，而不只是写做什么
+title: Explain why, not just what
 impact: HIGH
-impactDescription: 只写"怎么做"的文档在情况变化时无法判断是否还适用
+impactDescription: How-only docs leave readers unable to tell whether a rule still applies when context changes
 tags: content, rationale
 ---
 
-## 写清为什么，而不只是写做什么
+## Explain why, not just what
 
-只描述操作的文档有个致命缺陷：**读者无法判断它在当前情况下是否还适用**。遇到与文档描述略有出入的场景时，只能照抄或放弃，没有第三种选择。
+State **why** alongside **what** so readers judge whether instruction still applies when context shifts. Procedure-only docs leave two choices when reality differs: copy blindly or abandon.
 
-**弱：**
+**Weak (states flag without explaining what breaks if omitted):**
 
 ```markdown
 本地构建必须加 `-P opengauss` 参数。
 ```
 
-**强：**
+**Strong (explains default, failure mode, and why debugging is hard):**
 
 ```markdown
 本地构建必须加 `-P opengauss`：父 pom 里 `gaussdb` 是 `activeByDefault=true`，
@@ -23,10 +23,10 @@ tags: content, rationale
 报错出现在运行期连库那一刻，与构建命令相距很远，很难反查到是 profile 的问题。
 ```
 
-后者让读者能自己推断：换了数据库要不要继续加、遇到类似的"构建期决定运行期行为"的问题该怎么查。
+Strong version lets readers infer whether flag still applies after switching DBs and how to diagnose build-time-causes-runtime-failure bugs.
 
-**尤其要写的三类"为什么"**：
+**Three kinds of "why" always required:**
 
-- **反直觉的决定** —— 不写就会被"优化"掉
-- **踩过的坑** —— 包括当时的错误现象，便于下次按现象搜到这里
-- **例外与边界** —— 什么情况下这条不适用
+- **Counter-intuitive decisions** — else someone "optimizes" them away
+- **Past pitfalls** — include exact error symptom for symptom search
+- **Exceptions and boundaries** — state when rule does not apply

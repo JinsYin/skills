@@ -1,15 +1,15 @@
 ---
-title: 标题层级不跳级，一篇只有一个 H1
+title: Never skip heading levels; one H1 per doc
 impact: MEDIUM
-impactDescription: 跳级会让自动生成的目录结构错乱
+impactDescription: Skipped levels corrupt generated tables of contents and section hierarchy
 tags: struct, markdown, heading
 ---
 
-## 标题层级不跳级，一篇只有一个 H1
+## Never skip heading levels; one H1 per doc
 
-H1 之后直接跳到 H3，在渲染上"看起来"只是字号差异，但目录生成器、锚点导航、以及把文档喂给检索系统的工具都依赖层级推断从属关系——跳级会让 H3 被挂到错误的父节点下。
+Step headings one level at a time (`H1 → H2 → H3 → H4`), use single H1 as doc title, cap depth at H4. Jumping H1 → H3 breaks TOC generators, anchor navigation, and retrieval chunkers — they infer parent-child hierarchy from heading levels and misparent skipped headings.
 
-**错误：**
+**Incorrect (skips H2 between H1 and H3):**
 
 ```markdown
 # 部署指南
@@ -19,7 +19,7 @@ H1 之后直接跳到 H3，在渲染上"看起来"只是字号差异，但目录
 ## 步骤
 ```
 
-**正确：**
+**Correct:**
 
 ```markdown
 # 部署指南
@@ -31,6 +31,6 @@ H1 之后直接跳到 H3，在渲染上"看起来"只是字号差异，但目录
 ### 步骤一：构建镜像
 ```
 
-一篇文档只应有一个 H1，即文档标题。用 H1 做章节分隔会让文档看起来像多篇拼接。
+One H1 per doc (title); multiple H1s as dividers make one doc read like stitched files.
 
-**层级深度控制在 H4 以内。** 需要 H5、H6 通常说明这一节该拆成独立文档了——读者在第四层已经很难保持对上下文的记忆。
+**Cap depth at H4.** Needing H5 or H6 signals section should split into own doc — by level four, readers lose surrounding context.

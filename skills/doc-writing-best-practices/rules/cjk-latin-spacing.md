@@ -1,25 +1,25 @@
 ---
-title: 中文与西文、行内代码之间加空格
+title: Add spaces between Chinese and Latin text or inline code
 impact: LOW
 tags: cjk, typography, spacing
 ---
 
-## 中文与西文、行内代码之间加空格
+## Add spaces between Chinese and Latin text or inline code
 
-与数字同理，中文与拉丁字母、行内代码之间也需要半角空格分隔。行内代码尤其明显——反引号渲染成带背景色的方块后，紧贴中文会显得挤压。
+Separate Chinese chars from Latin letters and inline code with half-width space. Most visible on inline code — backticks render as shaded pills that look cramped flush against Chinese text.
 
-**错误：**
+**Incorrect (missing spaces around Latin words and inline code):**
 
 ```markdown
 用Kustomize管理overlay，执行`kubectl apply`即可。
 ```
 
-**正确：**
+**Correct:**
 
 ```markdown
 用 Kustomize 管理 overlay，执行 `kubectl apply` 即可。
 ```
 
-**标点旁不加**：中文标点已含空白，`执行 `kubectl apply` 即可。` 中句号前不再补空格。
+**Flush full-width punctuation directly against Latin words or inline code:** Chinese punctuation carries built-in whitespace; leave no space before `，` or `。` (e.g. `管理 overlay，` or ``执行 `kubectl apply`。``).
 
-这条是 LOW，因为它不影响理解。但在同一份文档里时加时不加，比统一不加更显得潦草——**一致性比选哪一种更重要**。
+Impact is LOW (comprehension unaffected), but mixing spaced and unspaced text in one doc looks sloppier than matching existing style — add spaces in new docs, stay consistent across edited docs.

@@ -1,25 +1,25 @@
 ---
-title: 中文与数字之间加空格
+title: Add spaces between Chinese text and Arabic numerals
 impact: MEDIUM
 tags: cjk, typography, spacing
 ---
 
-## 中文与数字之间加空格
+## Add spaces between Chinese text and Arabic numerals
 
-中文字符与阿拉伯数字紧贴时，字形密度骤变，读者需要额外一次视觉停顿来切分。加一个半角空格即可消除。
+Separate Chinese chars from Arabic numerals with half-width space. Direct contact shifts glyph density abruptly, forcing extra visual pause.
 
-**错误：**
+**Incorrect (Chinese chars flush against numerals):**
 
 ```markdown
 迁移在2024年完成，共28条规则，耗时3天。
 ```
 
-**正确：**
+**Correct:**
 
 ```markdown
 迁移在 2024 年完成，共 28 条规则，耗时 3 天。
 ```
 
-**例外**：数字与紧随其后的量词、单位若构成固定搭配，且中间无中文（如 `3ms`、`8GB`、`第 3 章` 中的"第"字后不加），按可读性判断，不必机械插空格。
+**Exceptions:** keep tight number-unit pairs closed without Chinese between (`3ms`, `8GB`); omit space in fixed Chinese ordinals like `第3章`.
 
-行内代码同理：`共 28 条` 中若 `28` 写成 `` `28` ``，反引号外侧仍需空格。
+Same for inline code: when writing `28` as `` `28` ``, keep half-width spaces outside backticks (``共 `28` 条``).

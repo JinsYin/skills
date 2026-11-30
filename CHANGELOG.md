@@ -45,6 +45,8 @@
 
 ### Changed
 
+- **doc-writing-best-practices 改用英文**：`SKILL.md`、`rules/_sections.md`、9 条 `rules/*.md` 与 `scripts/build.sh` 改写为精简英文并重新生成 `AGENTS.md`；定位仍专用于中文技术文档，保留 3 条 `cjk-*` 规则与全部规则中的中文示例；对齐 `_sections.md` 按影响级别排序（`content` → `struct` → `cjk`），修复 `scripts/build.sh` 误降级围栏代码块内 `##` 标题及 `cjk-number-spacing`、`cjk-latin-spacing`、`content-example-copy-ready` 中的示例瑕疵。
+
 - **setup-rules `PROMPTS.md` 合并提交约定**：`core.md` 在 `### Changelog & Prompts` 明确要求将 `PROMPTS.md` 与 `CHANGELOG.md`、文档或任务变更一同提交（代码与文档拆提交时优先合入文档/变更日志提交），仅在无其他待提交变更时兜底单独提交且严禁 `--amend` 已有提交；四个 SDD 约定（`gsd.md`、`matt.md`、`addy.md`、`superpowers.md`）同步将提示词记录时机调整为 `before final commit (else on completion)`，并放行 `matt.md` quick task 与 `superpowers.md` 计划收尾文档提交携带 `PROMPTS.md` / `CHANGELOG.md`。
 
 - **devops-best-practices 内网 CI 工具镜像规范与 Drone 直连 K8s 部署 playbook**：`ci-build-inside-container` 补充内网/离线 CI 构建与部署工具镜像按原路径经 `save -> load -> push` 中转及私有仓库公开可见性/Runner 拉取鉴权说明（避免 `denied: You may not login yet`）；`ci-kaniko-image-build` 与 `ci-anchor-repeated-values` 将工具镜像收敛至 `global-variables:` 完整 anchor（`KANIKO_IMAGE`/`DEPLOY_IMAGE`）并阐明 Drone YAML anchor 不可拼接及 `envsubst` 仅支持内置 `DRONE_*` 的约束；`ci-explicit-event-scope` 补充生产 `promote` 强绑定 `when.ref: [refs/tags/*]` 与 `depends_on: [clone]` 以及 `when:` 仅 AND 的权衡；新增按需加载 playbook `references/direct-deploy.md`（4 步流水线、CI Secret `.env` 按 `base/` 动态白名单分流、`deploy.env.example` 与 `.env.example` 对齐、两阶段滚动与离线 `--dry-run <env> <env-file>`、按 Namespace 隔离最小权限 RBAC 及跳板机可独立运行的 kubeconfig 生成脚本），同步更新 `references/delivery.md`、`SKILL.md` 并重建 `AGENTS.md`。

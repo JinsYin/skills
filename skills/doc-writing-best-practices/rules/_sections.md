@@ -1,30 +1,28 @@
 # Sections
 
-定义所有分类、排序、影响级别与描述。括号内的 section ID 即规则文件名前缀。
+Category order, impact levels, scope. ID in parentheses = rule filename prefix.
 
-影响级别按**违反后果**划分：
+Graded by **consequence of violation**:
 
-| 级别 | 含义 |
+| Level | Meaning |
 |---|---|
-| HIGH | 读者会误解，或找不到需要的信息 |
-| MEDIUM | 读得懂但费劲，或渲染结果不如预期 |
-| LOW | 观感不一致 |
-
-文档的失效方式和代码不同：**没有编译器会告诉你写错了**。一份过期或含糊的文档比没有文档更糟——它会被信任，然后把人带偏。
+| HIGH | Readers misunderstand or cannot find needed info |
+| MEDIUM | Readable with friction or renders wrong |
+| LOW | Visual inconsistency |
 
 ---
 
-## 1. 中文排版 (cjk)
-
-**Impact:** MEDIUM
-**Description:** 中西文混排的空格与标点。这类问题不影响正确性，但会持续消耗读者的注意力，且在同一份文档里不一致时尤其明显。
-
-## 2. 文档结构 (struct)
-
-**Impact:** MEDIUM
-**Description:** 标题层级、代码块语言标注、表格与列表的取舍。结构问题直接影响"能不能快速找到要找的那一段"。
-
-## 3. 内容质量 (content)
+## 1. Content Quality (content)
 
 **Impact:** HIGH
-**Description:** 写清为什么、示例可直接抄用、不写会过期的内容。这一类决定文档是帮忙还是帮倒忙。
+**Description:** Copy-ready examples and explicit rationale ("why"). Decides whether doc helps or misleads.
+
+## 2. Document Structure (struct)
+
+**Impact:** MEDIUM
+**Description:** Heading hierarchy, code-fence language tags, reference links, table vs. list choice. Decides how fast readers locate target section.
+
+## 3. Chinese Typography (cjk)
+
+**Impact:** MEDIUM
+**Description:** Spacing and punctuation in mixed Chinese-Latin text. No correctness impact, drains attention — especially when inconsistent in one doc.

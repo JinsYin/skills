@@ -1,14 +1,15 @@
 ---
-title: 有共同维度用表格，无共同维度用列表
+title: Use tables for shared dimensions, lists otherwise
 impact: LOW
+impactDescription: Forced tables create sparse empty cells; bloated cells cause horizontal scrolling
 tags: struct, markdown, table, list
 ---
 
-## 有共同维度用表格，无共同维度用列表
+## Use tables for shared dimensions, lists otherwise
 
-判据只有一条：**这些条目是否都在回答同一组问题？**
+One criterion: **do all items answer same set of questions?**
 
-是——用表格，读者可以纵向比较：
+Yes — use table so readers compare down columns:
 
 ```markdown
 | 环境 | 副本数 | 镜像 tag | 命名空间 |
@@ -17,7 +18,7 @@ tags: struct, markdown, table, list
 | 生产 | 3 | 版本号 | app |
 ```
 
-否——用列表，强行塞进表格会产生大量空单元格：
+No — use list; forcing heterogeneous items into table leaves sparse empty cells:
 
 ```markdown
 - **前置条件**：已安装 Docker 与 kubectl
@@ -25,6 +26,6 @@ tags: struct, markdown, table, list
 - **回滚**：`kubectl rollout undo deployment/app`
 ```
 
-**表格里不要放长段落。** 单元格无法换行控制，长文本会把列宽撑到需要横向滚动。超过一两句就改用列表 + 小标题。
+**Keep table cells to 1–2 sentences.** Long paragraphs stretch columns into horizontal scrolling; switch to list + subheadings.
 
-**超过 5 列考虑转置或拆分**：窄屏下横向滚动的表格实际上没人会看完。
+**Over 5 columns: transpose or split.** Readers rarely finish horizontally scrolling tables on narrow screens.

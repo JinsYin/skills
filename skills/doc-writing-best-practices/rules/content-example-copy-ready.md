@@ -1,21 +1,21 @@
 ---
-title: 示例要能直接抄用，不用占位符敷衍
+title: Make examples copy-ready without dummy placeholders
 impact: HIGH
-impactDescription: 需要读者自行补全的示例会被抄错，且错误发生在他们的环境里
+impactDescription: Examples readers must fill in themselves get copied wrong in their environment
 tags: content, example
 ---
 
-## 示例要能直接抄用，不用占位符敷衍
+## Make examples copy-ready without dummy placeholders
 
-`foo` / `bar` / `<your-value-here>` 这类示例把补全的责任推给读者。补全需要的恰恰是文档没写的那部分知识——于是要么抄错，要么回来问。
+Use realistic project values readers paste and run directly. Dummy placeholders (`foo` / `bar` / `<your-value-here>`) push completion onto readers — usually exact knowledge doc omitted — causing wrong copies or follow-up questions.
 
-**弱：**
+**Weak (generic placeholders force reader to guess valid paths and args):**
 
 ```bash
 docker build -f <dockerfile> --build-arg <key>=<value> -t <tag> .
 ```
 
-**强（用项目真实会出现的值，可直接粘贴执行）：**
+**Strong (realistic project values, paste-and-run):**
 
 ```bash
 docker build -f deploy/docker/Dockerfile.backend \
@@ -23,10 +23,11 @@ docker build -f deploy/docker/Dockerfile.backend \
   -t dap-admin:latest .
 ```
 
-确实需要读者替换的部分，用**语义明确的大写占位**并紧跟一行说明来源：
+When reader must supply value (e.g. secret), use **meaningful uppercase placeholder** and state source on next line:
 
 ```bash
-export NEXUS_PASSWORD=<你的 Nexus 密码，见密码管理器 "内网 Nexus" 条目>
+export NEXUS_PASSWORD=<NEXUS_PASSWORD>
+# 来源：密码管理器「内网 Nexus」条目
 ```
 
-**错误示例必须标注错在哪。** 只贴一段"错误写法"而不说明为什么错，读者只会记住形状、记不住原因，下次换个形状照犯。
+**Annotate what is wrong in bad examples.** Incorrect snippet without reason makes readers memorize shape instead of cause, repeating mistake in different shape.

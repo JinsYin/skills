@@ -1,15 +1,15 @@
 ---
-title: 代码块必须标注语言
+title: Tag every fenced code block with its language
 impact: MEDIUM
-impactDescription: 无标注则不高亮，长代码块的可读性大幅下降
+impactDescription: Untagged blocks lose syntax highlighting, sharply reducing readability on long snippets
 tags: struct, markdown, code-block
 ---
 
-## 代码块必须标注语言
+## Tag every fenced code block with its language
 
-不带语言标注的围栏代码块不会被高亮，几十行的配置或代码就变成一片等宽灰字。标注的成本是几个字符。
+Add accurate language tag to every fenced code block. Untagged blocks lose highlighting, turning long configs or code into gray wall for cost of few chars.
 
-**错误：**
+**Incorrect (missing language tag — renders without highlighting):**
 
 ````markdown
 ```
@@ -18,7 +18,7 @@ RUN corepack enable
 ```
 ````
 
-**正确：**
+**Correct (`dockerfile` tag):**
 
 ````markdown
 ```dockerfile
@@ -27,8 +27,8 @@ RUN corepack enable
 ```
 ````
 
-常见标注：`bash` `java` `tsx` `ts` `sql` `yaml` `dockerfile` `json` `markdown` `diff`。
+Common tags: `bash`, `java`, `tsx`, `ts`, `sql`, `yaml`, `dockerfile`, `json`, `markdown`, `diff`.
 
-**标注要准确**：把 YAML 标成 `json` 比不标更糟——高亮会按错误的语法着色，读者据此判断结构就会出错。
+**Tag accurately:** labeling YAML as `json` worse than omitting — wrong highlighting misleads on structure.
 
-**纯输出用 `text`**：终端输出、日志片段、目录树没有对应语言时显式标 `text`，表明"这里确实不需要高亮"，而不是忘了标。
+**Use `text` for plain output:** tag terminal output, logs, directory trees as `text` to signal intentionally unhighlighted, not forgotten.
