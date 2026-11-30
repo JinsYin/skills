@@ -1,127 +1,62 @@
 ---
 name: doc-to-md
-description: >-
-  Convert documents (PDF, Office, HTML, EPUB, images, audio, etc.) to faithful
-  Markdown saved beside the source: markitdown and markdownlint, then refine
-  structure and strip extraction noise against the source without rewriting text.
-disable-model-invocation: true
+description: "Convert documents (PDF, DOCX, PPTX, XLSX, HTML, EPUB, RTF, ODT, images, audio) or folders to faithful, clean Markdown with extracted images. Use when converting or extracting non-Markdown files to `.md` (e.g. 'convert PDF/Word/Excel/PPT to md', '把文档转成 Markdown'). Not for editing existing Markdown, authoring new docs, or scraping web URLs."
 ---
 
 # doc-to-md
 
-Convert documents into clean, **faithful, structurally correct** Markdown, saved **in the source file's directory, with the same base name, and only the extension changed to `.md`**.
+Convert documents to **faithful, clean** Markdown beside source (`<stem>.md`, images in `<stem>_assets/`), or under `-o <dir>` if requested.
 
-The pipeline has two stages:
-
-1. **Deterministic stage (`scripts/convert.sh`)**: `markitdown` (extract) → `postprocess.py` (semantic cleanup) → `markdownlint-cli2 --fix` (lenient formatting rules). **Always call the script** for conversion and lint; it handles output paths, directory expansion, overwrite protection, cleanup, and lint config.
-2. **LLM refinement stage (you, on by default)**: markitdown flattens layout into text, losing heading levels, tables, multi-column reading order, and hyphenation/page breaks — the script cannot recover these. After the script runs, **compare against the source** to restore structure and strip extraction noise. See [LLM refinement](#llm-refinement).
+Run `$SKILL_DIR/scripts/convert.sh` first (`SKILL_DIR` = dir of this `SKILL.md`): extracts embedded images before reading `.md`, cleans converter noise, guards against data loss, prints `STATS` and `LINT_SUMMARY`.
 
 ## Workflow
 
-### 1. Check tools
-
-`markitdown` must be on PATH (`command -v markitdown`). If missing, tell the user to run `pip install 'markitdown[all]'`, then stop.
-Lint runs via `npx markdownlint-cli2`. Without `npx`, the script skips lint and keeps the conversion — an acceptable fallback.
-
-### 2. Overwrite protection
-
-By default the script **refuses to overwrite** an existing `.md` and reports `EXISTS\t<path>` with exit code `3`. Overwriting is the user's call, not the script's.
-
-So **first run without `--force`**:
-
-- No conflict → conversion completes.
-- `EXISTS` (exit 3) → name the files that would be overwritten and **ask the user**. If they agree, rerun with `--force` on those inputs only; if not, keep the originals and skip them.
-
-### 3. Run the script
-
-Resolve the directory containing this `SKILL.md` as `SKILL_DIR` and call the bundled script through that path.
+### 1. Convert (overwrite-safe first)
 
 ```bash
-# Single file
-"$SKILL_DIR/scripts/convert.sh" path/to/report.pdf
-
-# Batch: several files
-"$SKILL_DIR/scripts/convert.sh" a.docx b.pptx c.html
-
-# Batch: a directory (all supported documents, not recursive)
-"$SKILL_DIR/scripts/convert.sh" ./docs
-
-# After the user confirms overwrite
-"$SKILL_DIR/scripts/convert.sh" --force path/to/report.pdf
+"$SKILL_DIR/scripts/convert.sh" [-r] [-o <dir>] [--no-images] <file_or_dir>...
 ```
 
-The script derives the output path: `report.pdf` → `report.md` in the same directory.
+- Requires `markitdown` on `PATH`; if missing, tell user to run `pip install 'markitdown[all]'` and stop.
+- **Exit `3` (`EXISTS` / `COLLISION`)**: list conflicting paths, ask user; rerun `--force` on approved files only, or resolve filename collisions (e.g. `a.pdf` + `a.docx`).
+- **Exit `2`**: report failed inputs truthfully; continue with succeeded files. **Exit `4`**: report no convertible inputs.
+- **`EMPTY_OR_SCANNED` (stderr)**: scanned/image-only PDF — transcribe visually in Step 2.
 
-### 4. LLM refinement (default)
+Done when every convertible target is generated, confirmed skipped, or reported failed.
 
-**Refine every `.md` generated in this run** following [LLM refinement](#llm-refinement).
+### 2. Inspect source and refine (default)
 
-Skip refinement when the user asks for raw output / no refinement / speed, or when conversion produced nothing. For a large batch (more than about ten files), first say refinement goes file by file and takes time, then ask: refine all, refine only key files, or keep the raw output. Wait for the answer before refining.
+Skip if user asks for raw/fast output or nothing converted. For > ~10 files, ask first (refine all / key files / keep raw). For long files (`STATS` `lines > 800` or > 20 pages), refine chunk by chunk (section or page range).
 
-### 5. Report
+**Inspect source ground truth:**
 
-Briefly tell the user:
+- **PDF / images**: view directly (page chunks for long PDFs).
+  - On `EMPTY_OR_SCANNED`: read pages visually (or render via `pdftoppm` if needed), transcribe verbatim; if visual reading unavailable, stop and report OCR required.
+  - `markitdown` omits PDF images: extract meaningful diagrams/charts/screenshots seen in visual review into `<stem>_assets/` (e.g. via `pdfimages` or page crop if available) and add relative links unless `--no-images` requested; skip decorative logos/borders.
+- **DOCX / XLSX / PPTX / EPUB**: run `"$SKILL_DIR/scripts/convert.sh" --inspect <src>` for XML structure (heading styles, merged cells, sheet previews, slide titles). Add `--render` when `--inspect` reports `merges=` / `merged=` or complex layout needs visual check via `soffice`, then delete printed temp dir. Fall back to `.md`-only refinement only if neither works, and disclose source unchecked.
+- **HTML / CSV / JSON / XML / TXT**: read source text directly.
 
-- Which `.md` files were generated (full paths).
-- **What refinement changed**, in one sentence (e.g., "fixed 3 heading levels, rebuilt the broken table on page 2, removed repeated headers"), so they can tell structural fixes from content changes.
-- Any **non-auto-fixable** lint warnings the script printed, summarized, noting they usually stem from the source structure and do not mean the conversion failed.
+**Refinement rules:**
 
-## LLM refinement
+- **Verbatim content**: preserve every author word, caption, footnote (normalize only layout, Markdown syntax, and Chinese typography below — never paraphrase, summarize, or invent text). Unsure whether noise or body → keep it.
+- **Headings, code, images, noise**: restore `H1 → H2 → H3 → H4` hierarchy, convert bold-as-heading, fix multi-column reading order, tag code fences (`text` for plain output), replace generic alt text (`img-001`) with figure captions, strip layout chrome (repeated headers/footers, page numbers, watermarks).
+- **Tables & heavy damage**: rebuild broken/merged tables (minimal HTML `<table>` only when complex `colspan`/`rowspan` cannot fit GFM). Rewrite heavily mangled sections cleanly, then verify section and table counts against source.
+- **Chinese typography** (Chinese paragraphs only, by paragraph primary language):
+  - **Spacing**: half-width space between CJK and Latin/digits/inline code; keep tight pairs closed (`3ms`, `8GB`), omit space in fixed Chinese ordinals (`第3章`), no space adjacent to full-width punctuation.
+  - **Punctuation**: full-width (`，。！？：（）《》、`, use `、` not `/` for Chinese enumeration); keep half-width in English sentences, code, inline code, paths, URLs, commands, and fixed slash terms (`CI/CD`, `HTTP/2`, `read/write`).
 
-**Why**: these defects come from extraction, not the document; `postprocess.py` and lint fix only the safe deterministic cases, the rest needs your judgment against the source.
+Done when every heading, table, figure, and paragraph in source maps 1-to-1 to `.md` with verbatim wording.
 
-**Hard rule — stay faithful: fix structure, remove noise, keep the author's words verbatim.** Others will treat the output as a trustworthy copy; one "polished" sentence silently corrupts it.
+### 3. Lint gate
 
-- You are restoring what the author wrote, not creating. The moment you want to "smooth this sentence" or "add a clarifying line", stop — that is content drift.
-- When unsure whether something is noise or content, **keep it**. A stray page number is better than a lost line of body text.
-- **Never invent** what the source does not show. Fix garbled or missing characters only when the source confirms them; otherwise leave them as is.
+```bash
+"$SKILL_DIR/scripts/convert.sh" --lint-only <generated .md files>
+```
 
-**How:**
+Tidies formatting in place without reconverting. Fix every structural warning (`MD001`, `MD026`, `MD028`, `MD033`, `MD036`, `MD037`, `MD038`, `MD040`, `MD045`, `MD055`, `MD056`, `MD058`) and rerun until `LINT_CLEAN`. Leave warning only when fixing distorts source content, and note why.
 
-1. `Read` the source file first (Read renders PDFs and images; HTML, CSV, JSON, and XML read as text); it is the **only source of truth**. Then `Read` the generated `.md`.
-   When `Read` cannot render the source (Office files, EPUB, audio, huge PDFs), refine from the `.md` alone: fix only structure visible in it (hyphenation, obvious lists/headings), leave unverifiable table content as converted, and tell the user the source was not checked.
-2. Make **targeted `Edit`s** that change only what is wrong. Targeted edits keep changes visible and avoid dropping content. Rewrite fully only when the structure is too broken to patch, then check section count and length against the source to confirm nothing is missing.
-3. Finish with `"$SKILL_DIR/scripts/convert.sh" --lint-only <those .md>` to tidy indentation, blank lines, and trailing spaces from manual edits. It does **not** reconvert or overwrite your work.
+Done when `LINT_CLEAN` or every residual warning is justified as source-preserving.
 
-**Checklist (moderate: structural fixes + noise removal, wording untouched)**
+### 4. Report
 
-Structural fixes (against the source layout):
-
-- **Heading levels**: markitdown often flattens or misassigns them. Set `#` levels from the source's visual hierarchy (font size, numbering like `1.` / `1.1` / `一、`).
-- **Tables**: rebuild scattered, column-shifted, or merged-cell-lost tables from the source — align column counts, restore merged/empty cell content, rejoin rows split across lines.
-- **Lists**: turn items rendered as plain paragraphs into `-` / `1.` lists; fix nesting.
-- **Reading order**: multi-column PDFs are often interleaved; reorder to the source's natural flow.
-- **Hyphenation and line wraps**: rejoin words split at line ends (`infor-\nmation` → `information`); merge hard-wrapped lines back into full paragraphs.
-- **Code / formulas**: fence code blocks; keep formulas verbatim (keep LaTeX that is clearly LaTeX).
-
-Noise removal (confirm in the source that it is layout decoration, not body text):
-
-- Headers/footers repeated on every page (book or chapter titles).
-- Standalone page numbers.
-- Watermark text bleeding into the body.
-- Leftover TOC dot leaders that `postprocess` missed.
-- **Obvious, verifiable** OCR errors (e.g., `rn`→`m`, `0`↔`O`) — only when the source makes the correct form unambiguous.
-
-**Self-check**: every heading, table, caption, and paragraph in the source must have a counterpart in the output. Removing noise is fine; losing content is not.
-
-## Edge cases and fallbacks
-
-- **Conversion fails** (markitdown exits non-zero, e.g., encrypted PDF, corrupt file): the script deletes the partial output, reports exit code 2, and continues with other inputs. Report the failed files truthfully.
-- **No npx**: lint is skipped; the conversion is saved.
-- Exit codes: `0` success / `2` conversion failed / `3` overwrite needs confirmation / `4` no input to process; `--lint-only` follows the same codes (no `.md` input → 4).
-
-## Reference: deterministic stage
-
-### postprocess.py
-
-`scripts/postprocess.py` runs before lint and fixes structure lint cannot. Rules are conservative — anything unmatched passes through untouched:
-
-- **TOC block** → list: consecutive entries after a `目录` / `Table of Contents` / `Contents` heading become `- ` items, dot leaders (`......`) collapse to one space, page numbers stay; existing list items are left alone.
-- **Bare JSON** → fenced: a paragraph that `json.loads` parses is wrapped in ` ```json `; already-fenced blocks and non-JSON like `{placeholder}` are untouched.
-- **Empty table rows** → removed: rows with only empty cells (e.g., `|  |  |`) go; separator rows `| --- |` and data rows stay.
-
-Pure Python with no dependencies; always runs, even with `--no-lint`, because it shapes output structure rather than formatting.
-
-### Lint rules
-
-`assets/markdownlint.jsonc` is a lenient ruleset for converted output: rules meaningless for extracted text (line length, inline HTML, first-line heading, multiple H1s, list renumbering, etc.) are off; the rest stay default so `--fix` cleans what it can.
+List generated `.md` paths and `_assets/` dirs, one sentence on structural/typography fixes, any skipped source check, and any unresolved lint warnings or failed/scanned files.

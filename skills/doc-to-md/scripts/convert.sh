@@ -1,26 +1,18 @@
 #!/usr/bin/env bash
 #
-# doc-to-md: 用 markitdown 把文档转成 Markdown，再用 markdownlint-cli2 --fix 清理排版，
-#        最后写到与源文件同目录、同主名、扩展名为 .md 的文件。
+# doc-to-md: Deterministic conversion, image extraction, cleanup, lint, and
+# source structure inspection.
 #
-# 用法:
-#   convert.sh [--force] [--no-lint] <文件或目录> [更多文件或目录...]
-#   convert.sh --lint-only <file.md> [更多 .md / 目录...]
+# Usage:
+#   convert.sh [--force] [--no-lint] [--no-images] [-r|--recursive] [-o|--out-dir <dir>] <file_or_dir>...
+#   convert.sh --lint-only [-r|--recursive] <file.md|dir>...
+#   convert.sh --inspect [--render] <source_file>...
 #
-#   --force      目标 .md 已存在时直接覆盖（默认：拒绝覆盖并以退出码 3 报告，
-#                交给调用方先征求用户同意）
-#   --no-lint    只转换不做 lint（极少用；默认会跑宽松规则的 --fix）
-#   --lint-only  跳过转换，只对传入的 .md 重跑一遍 markdownlint --fix。
-#                供 LLM 精修阶段手动 Edit 之后做排版收尾用（见 SKILL.md）。
-#
-# 退出码:
-#   0  全部成功（lint 残留告警不算失败，会原样打印）
-#   2  markitdown 转换失败
-#   3  目标已存在且未带 --force（需要先问用户）
-#   4  没有可处理的输入
-#
-# 设计说明：转换 + lint 是确定性步骤，固化在脚本里，避免每次调用都重写一遍。
-# “是否覆盖”“LLM 精修”这类需要人判断 / 需要智能的环节留在脚本外（SKILL.md 指挥 Claude）。
+# Exit codes:
+#   0  All inputs processed cleanly (residual lint warnings are printed)
+#   2  Conversion/inspection failed or markitdown missing
+#   3  Target .md already exists (without --force) or output filename collision
+#   4  No processable inputs
 
 set -uo pipefail
 
@@ -29,145 +21,345 @@ LINT_CONFIG="${SCRIPT_DIR}/../assets/markdownlint.jsonc"
 
 FORCE=0
 DO_LINT=1
+DO_IMAGES=1
 LINT_ONLY=0
+INSPECT=0
+RENDER=0
+RECURSIVE=0
+OUT_DIR=""
 INPUTS=()
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --force)     FORCE=1; shift ;;
-    --no-lint)   DO_LINT=0; shift ;;
-    --lint-only) LINT_ONLY=1; shift ;;
+    --force)          FORCE=1; shift ;;
+    --no-lint)        DO_LINT=0; shift ;;
+    --no-images)      DO_IMAGES=0; shift ;;
+    --lint-only)      LINT_ONLY=1; shift ;;
+    --inspect)        INSPECT=1; shift ;;
+    --render)         RENDER=1; shift ;;
+    -r|--recursive)   RECURSIVE=1; shift ;;
+    -o|--out-dir)
+      if [[ $# -lt 2 ]]; then
+        echo "ERROR: $1 requires a directory argument." >&2
+        exit 4
+      fi
+      OUT_DIR="$2"
+      shift 2
+      ;;
     --) shift; while [[ $# -gt 0 ]]; do INPUTS+=("$1"); shift; done ;;
-    *) INPUTS+=("$1"); shift ;;
+    -*) echo "ERROR: Unknown option: $1" >&2; exit 4 ;;
+    *)  INPUTS+=("$1"); shift ;;
   esac
 done
 
-# markdownlint-cli2 把位置参数当作 glob，文件名里的 ( ) [ ] { } * ? ! 会被当通配符，
-# 命中不到文件就静默「Linting: 0 file(s)」漏 lint（中文文档名常含 () ）。把这些元字符
-# 转义成字面量后再传，micromatch 会按字面匹配到真实文件。
-glob_escape() {
-  # 在 ] [ ( ) { } * ? ! | + @ ^ $ 前加反斜杠（] 放类首才算字面量）。
-  printf '%s' "$1" | sed 's/[][(){}*?!|+@^$]/\\&/g'
-}
-
-# 对传入的 .md 列表跑一遍宽松规则的 --fix（残留告警只打印，不算失败）。
+# Run markdownlint-cli2 --fix using literal paths (":path" disables globbing/negation).
+# Prints residual warnings plus a compact LINT_CLEAN or LINT_SUMMARY line.
 run_lint() {
-  if ! command -v npx >/dev/null 2>&1; then
-    echo "⚠️  未找到 npx，跳过 lint。源转换结果已保存。" >&2
-    return
+  local cmd=()
+  if command -v markdownlint-cli2 >/dev/null 2>&1; then
+    cmd=(markdownlint-cli2)
+  elif command -v npx >/dev/null 2>&1; then
+    cmd=(npx --yes markdownlint-cli2)
+  else
+    echo "WARN: neither markdownlint-cli2 nor npx found; skipping lint." >&2
+    return 2
   fi
-  echo "🧹 markdownlint --fix（宽松规则）..."
-  local globs=() f
-  for f in "$@"; do globs+=("$(glob_escape "$f")"); done
-  npx --yes markdownlint-cli2 --fix --config "$LINT_CONFIG" "${globs[@]}" || true
+
+  local targets=() f
+  for f in "$@"; do
+    targets+=(":$f")
+  done
+
+  local tmp_err rc summary
+  tmp_err="$(mktemp "${TMPDIR:-/tmp}/doc-to-md-lint.XXXXXX")"
+  "${cmd[@]}" --fix --config "$LINT_CONFIG" "${targets[@]}" >/dev/null 2>"$tmp_err"
+  rc=$?
+
+  if [[ $rc -eq 0 ]]; then
+    rm -f "$tmp_err"
+    echo "LINT_CLEAN"
+    return 0
+  fi
+
+  cat "$tmp_err" >&2
+  if command -v python3 >/dev/null 2>&1; then
+    summary="$(python3 -B - "$tmp_err" <<'PY'
+import collections, re, sys
+counts = collections.Counter()
+with open(sys.argv[1], encoding="utf-8", errors="replace") as fh:
+    for line in fh:
+        m = re.search(r"\b(MD\d{3})\b", line)
+        if m:
+            counts[m.group(1)] += 1
+if counts:
+    print(" ".join(f"{k}:{v}" for k, v in counts.most_common()))
+PY
+)"
+    [[ -n "$summary" ]] && echo "LINT_SUMMARY	$summary" >&2
+  fi
+  rm -f "$tmp_err"
+  return $rc
 }
 
-# ── --lint-only：只对已有 .md 收尾，不转换 ────────────────────────────
-# LLM 精修会用 Edit 直接改 .md，改完需要把缩进/空行/行尾空格这类排版重新规整，
-# 但绝不能重新跑 markitdown（那会用原始产物覆盖掉精修成果）。所以单独走这条路。
+# ── --inspect mode: dump Office/EPUB XML structure (+ optional soffice PDF) ──
+if [[ $INSPECT -eq 1 ]]; then
+  if [[ ${#INPUTS[@]} -eq 0 ]]; then
+    echo "ERROR: --inspect requires at least one source file." >&2
+    exit 4
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "ERROR: python3 is required for --inspect." >&2
+    exit 2
+  fi
+  INSPECT_EXIT=0
+  for src in "${INPUTS[@]}"; do
+    if [[ ! -f "$src" ]]; then
+      echo "WARN: file not found: $src" >&2
+      INSPECT_EXIT=2
+      continue
+    fi
+    echo "=== INSPECT: $src ==="
+    python3 -B "${SCRIPT_DIR}/inspect_source.py" "$src" || INSPECT_EXIT=2
+    if [[ $RENDER -eq 1 ]]; then
+      if command -v soffice >/dev/null 2>&1; then
+        render_dir="$(mktemp -d "${TMPDIR:-/tmp}/doc-to-md-render.XXXXXX")"
+        if soffice "-env:UserInstallation=file://${render_dir}/_profile" --headless --convert-to pdf --outdir "$render_dir" "$src" >/dev/null 2>&1; then
+          pdf_out="$(find "$render_dir" -maxdepth 1 -type f -name '*.pdf' | head -n 1)"
+          if [[ -n "$pdf_out" ]]; then
+            echo "RENDERED_PDF	$pdf_out	(clean up dir: $render_dir)"
+          else
+            rm -rf "$render_dir"
+            echo "WARN: soffice produced no PDF for $src" >&2
+          fi
+        else
+          rm -rf "$render_dir"
+          echo "WARN: soffice failed to render $src" >&2
+        fi
+      else
+        echo "WARN: soffice not found; skipping --render (XML structure above still valid)." >&2
+      fi
+    fi
+  done
+  exit $INSPECT_EXIT
+fi
+
+# ── --lint-only mode: tidy existing .md files without reconverting ───────────
 if [[ $LINT_ONLY -eq 1 ]]; then
   MD_FILES=()
   for item in "${INPUTS[@]:-}"; do
     [[ -z "$item" ]] && continue
     if [[ -d "$item" ]]; then
-      while IFS= read -r f; do MD_FILES+=("$f"); done \
-        < <(find "$item" -maxdepth 1 -type f -name '*.md' | sort)
-    elif [[ -f "$item" && "${item##*.}" == "md" ]]; then
-      MD_FILES+=("$item")
+      if [[ $RECURSIVE -eq 1 ]]; then
+        while IFS= read -r f; do MD_FILES+=("$f"); done \
+          < <(find "$item" -type f -iname '*.md' | sort)
+      else
+        while IFS= read -r f; do MD_FILES+=("$f"); done \
+          < <(find "$item" -maxdepth 1 -type f -iname '*.md' | sort)
+      fi
+    elif [[ -f "$item" ]]; then
+      ext_lc="$(printf '%s' "${item##*.}" | tr '[:upper:]' '[:lower:]')"
+      if [[ "$item" == *.* && "$ext_lc" == "md" ]]; then
+        MD_FILES+=("$item")
+      else
+        echo "WARN: skipping non-.md file: $item" >&2
+      fi
     else
-      echo "⚠️  跳过（非 .md 或不存在）：$item" >&2
+      echo "WARN: skipping missing path: $item" >&2
     fi
   done
+
   if [[ ${#MD_FILES[@]} -eq 0 ]]; then
-    echo "❌ 没有可 lint 的 .md 文件。" >&2
+    echo "ERROR: no .md files to lint." >&2
     exit 4
   fi
-  run_lint "${MD_FILES[@]}"
-  echo "✅ lint 收尾完成："
-  for f in "${MD_FILES[@]}"; do echo "   $f"; done
+
+  run_lint "${MD_FILES[@]}" || true
   exit 0
 fi
 
-# markitdown 支持的输入扩展名（用于展开目录时筛选）。
-SUPPORTED_EXT="pdf docx pptx xlsx xls html htm csv json xml epub msg zip rtf odt md txt png jpg jpeg gif bmp tiff webp mp3 wav m4a"
+# ── Conversion mode ──────────────────────────────────────────────────────────
+if ! command -v markitdown >/dev/null 2>&1; then
+  echo "ERROR: markitdown not found on PATH. Install with: pip install 'markitdown[all]'" >&2
+  exit 2
+fi
+
+# Supported convertible extensions (excludes .md to prevent self-conversion loops)
+SUPPORTED_EXT="pdf docx pptx xlsx xls html htm csv json xml epub msg zip rtf odt txt png jpg jpeg gif bmp tiff webp mp3 wav m4a"
 
 is_supported() {
-  local ext="${1##*.}"
-  ext="$(printf '%s' "$ext" | tr '[:upper:]' '[:lower:]')"
+  local base ext
+  base="$(basename "$1")"
+  [[ "$base" != *.* || "$base" == .* ]] && return 1
+  ext="$(printf '%s' "${base##*.}" | tr '[:upper:]' '[:lower:]')"
+  local e
   for e in $SUPPORTED_EXT; do [[ "$ext" == "$e" ]] && return 0; done
   return 1
 }
 
-# 把目录展开成其下受支持的文件；普通文件原样保留。
 FILES=()
+BASES=()
 for item in "${INPUTS[@]:-}"; do
   [[ -z "$item" ]] && continue
   if [[ -d "$item" ]]; then
-    while IFS= read -r f; do
-      is_supported "$f" && FILES+=("$f")
-    done < <(find "$item" -maxdepth 1 -type f | sort)
+    clean_dir="${item%/}"
+    [[ -z "$clean_dir" ]] && clean_dir="/"
+    if [[ $RECURSIVE -eq 1 ]]; then
+      while IFS= read -r f; do
+        if is_supported "$f"; then
+          FILES+=("$f")
+          BASES+=("$clean_dir")
+        fi
+      done < <(find "$clean_dir" -type f | sort)
+    else
+      while IFS= read -r f; do
+        if is_supported "$f"; then
+          FILES+=("$f")
+          BASES+=("$clean_dir")
+        fi
+      done < <(find "$clean_dir" -maxdepth 1 -type f | sort)
+    fi
   elif [[ -f "$item" ]]; then
+    base="$(basename "$item")"
+    ext_lc=""
+    if [[ "$base" == *.* && "$base" != .* ]]; then
+      ext_lc="$(printf '%s' "${base##*.}" | tr '[:upper:]' '[:lower:]')"
+    fi
+    if [[ "$ext_lc" == "md" ]]; then
+      echo "INFO: skipping Markdown file: $item" >&2
+      continue
+    fi
     FILES+=("$item")
+    BASES+=("")
   else
-    echo "⚠️  跳过：找不到 $item" >&2
+    echo "WARN: skipping missing path: $item" >&2
   fi
 done
 
 if [[ ${#FILES[@]} -eq 0 ]]; then
-  echo "❌ 没有可处理的输入文件。" >&2
+  echo "ERROR: no convertible input files found." >&2
   exit 4
 fi
 
 EXIT=0
 CONVERTED=()
+SEEN_OUTS=()
 
-for src in "${FILES[@]}"; do
-  ext="${src##*.}"
-  ext_lc="$(printf '%s' "$ext" | tr '[:upper:]' '[:lower:]')"
-
-  # 源文件本身就是 .md，没必要再转，避免自我覆盖。
-  if [[ "$ext_lc" == "md" ]]; then
-    echo "ℹ️  跳过（已是 Markdown）：$src" >&2
-    continue
+derive_out_path() {
+  local src="$1" root_base="$2"
+  local src_dir base stem target_dir rel_dir
+  src_dir="$(dirname "$src")"
+  base="$(basename "$src")"
+  if [[ "$base" == *.* && "$base" != .* ]]; then
+    stem="${base%.*}"
+  else
+    stem="$base"
   fi
 
-  out="${src%.*}.md"
+  if [[ -n "$OUT_DIR" ]]; then
+    local clean_out="${OUT_DIR%/}"
+    if [[ -n "$root_base" && $RECURSIVE -eq 1 ]]; then
+      rel_dir="${src_dir#"$root_base"}"
+      rel_dir="${rel_dir#/}"
+      if [[ -n "$rel_dir" ]]; then
+        target_dir="${clean_out}/${rel_dir}"
+      else
+        target_dir="$clean_out"
+      fi
+    else
+      target_dir="$clean_out"
+    fi
+  else
+    target_dir="$src_dir"
+  fi
+
+  printf '%s\t%s\t%s' "$target_dir" "$stem" "${target_dir}/${stem}.md"
+}
+
+is_seen_out() {
+  local candidate="$1" s
+  for s in "${SEEN_OUTS[@]:-}"; do
+    [[ "$s" == "$candidate" ]] && return 0
+  done
+  return 1
+}
+
+for idx in "${!FILES[@]}"; do
+  src="${FILES[$idx]}"
+  root_base="${BASES[$idx]}"
+  base="$(basename "$src")"
+  ext_lc=""
+  if [[ "$base" == *.* && "$base" != .* ]]; then
+    ext_lc="$(printf '%s' "${base##*.}" | tr '[:upper:]' '[:lower:]')"
+  fi
+
+  IFS=$'\t' read -r target_dir stem out <<<"$(derive_out_path "$src" "$root_base")"
+
+  if is_seen_out "$out"; then
+    echo "COLLISION	$src	$out" >&2
+    echo "WARN: output filename collision (multiple sources map to $out); skipping $src" >&2
+    [[ $EXIT -eq 0 ]] && EXIT=3
+    continue
+  fi
+  SEEN_OUTS+=("$out")
 
   if [[ -e "$out" && $FORCE -ne 1 ]]; then
     echo "EXISTS	$out" >&2
-    echo "⚠️  目标已存在：$out —— 需要确认后用 --force 覆盖。" >&2
-    EXIT=3
+    echo "WARN: target exists: $out — confirm with user, then rerun with --force." >&2
+    [[ $EXIT -eq 0 ]] && EXIT=3
     continue
   fi
 
-  echo "▶️  转换：$src → $out"
-  if ! markitdown "$src" -o "$out"; then
-    echo "❌ markitdown 转换失败：$src" >&2
+  mkdir -p "$target_dir"
+
+  echo "Converting: $src -> $out"
+  if [[ $DO_IMAGES -eq 1 ]]; then
+    markitdown --keep-data-uris "$src" -o "$out"
+  else
+    markitdown "$src" -o "$out"
+  fi
+  if [[ $? -ne 0 ]]; then
+    echo "ERROR: markitdown failed: $src" >&2
     rm -f "$out" 2>/dev/null
     EXIT=2
     continue
   fi
 
-  # 语义级清理（目录→列表 / 裸 JSON→```json 围栏 / 删空表格行）。
-  # 纯 Python、无外部依赖，属于产出质量的一部分，始终执行。
   if command -v python3 >/dev/null 2>&1; then
-    python3 "${SCRIPT_DIR}/postprocess.py" "$out" || \
-      echo "⚠️  postprocess 异常（已保留转换结果）：$out" >&2
+    pp_args=(
+      -B "${SCRIPT_DIR}/postprocess.py" "$out"
+      --source "$src"
+      --source-ext "$ext_lc"
+      --assets-dir "${target_dir}/${stem}_assets"
+      --assets-rel "${stem}_assets"
+      --print-stats
+    )
+    if [[ $DO_IMAGES -eq 0 ]]; then
+      pp_args+=(--no-images)
+    fi
+    if ! python3 "${pp_args[@]}"; then
+      echo "WARN: postprocess.py failed (kept raw conversion): $out" >&2
+    fi
   else
-    echo "⚠️  未找到 python3，跳过语义清理。" >&2
+    echo "WARN: python3 not found; skipping deterministic cleanup." >&2
+  fi
+
+  non_ws_chars="$(tr -d '[:space:]' < "$out" | wc -c | tr -d ' ')"
+  src_bytes="$(wc -c < "$src" | tr -d ' ')"
+  if [[ "$non_ws_chars" -eq 0 || ( "$ext_lc" == "pdf" && "$src_bytes" -gt 10240 && "$non_ws_chars" -lt 20 ) ]]; then
+    echo "EMPTY_OR_SCANNED	$src	$out" >&2
+    echo "WARN: output has almost no text ($non_ws_chars chars) — likely a scanned/image-only document: $src" >&2
+  fi
+
+  if [[ -d "${target_dir}/${stem}_assets" ]]; then
+    img_count="$(find "${target_dir}/${stem}_assets" -maxdepth 1 -type f | wc -l | tr -d ' ')"
+    echo "ASSETS	${target_dir}/${stem}_assets	images=$img_count"
   fi
 
   CONVERTED+=("$out")
 done
 
-# lint 阶段：对本次成功转换的文件统一跑一次 --fix（残留告警只打印，不算失败）。
 if [[ $DO_LINT -eq 1 && ${#CONVERTED[@]} -gt 0 ]]; then
-  run_lint "${CONVERTED[@]}"
-fi
-
-if [[ ${#CONVERTED[@]} -gt 0 ]]; then
-  echo "✅ 已生成（确定性管线完成；下一步按 SKILL.md 做 LLM 精修）："
-  for f in "${CONVERTED[@]}"; do echo "   $f"; done
+  run_lint "${CONVERTED[@]}" || true
 fi
 
 exit $EXIT
