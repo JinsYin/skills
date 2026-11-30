@@ -1,0 +1,225 @@
+{
+  "version": 1,
+  "conventions": [
+    {
+      "id": "core",
+      "name": "Core",
+      "group": "core",
+      "required": true,
+      "source": "assets/conventions/core.md",
+      "heading": "## Core",
+      "summary": "Language (Chinese), safety, Git linear history, CHANGELOG & PROMPTS, skills restore"
+    },
+    {
+      "id": "design",
+      "name": "Design",
+      "group": "engineering",
+      "required": false,
+      "source": "assets/conventions/design.md",
+      "heading": "## Design",
+      "summary": "Prototype worktree (.worktrees/proto), fspec/DESIGN.md pipeline, Visual Freeze",
+      "hints": {
+        "paths": [
+          ".worktrees/proto",
+          "products/design/DESIGN.md",
+          "products/fspec"
+        ],
+        "skills": [
+          "design-to-code",
+          "write-fspec",
+          "backfill-prototype",
+          "re-spec"
+        ]
+      }
+    },
+    {
+      "id": "vibecoding",
+      "name": "Vibe Coding",
+      "group": "engineering",
+      "required": false,
+      "source": "assets/conventions/vibecoding.md",
+      "heading": "## Vibe Coding",
+      "summary": "Commit every change in the conversation separately"
+    },
+    {
+      "id": "karpathy",
+      "name": "Karpathy",
+      "group": "engineering",
+      "required": false,
+      "source": "assets/conventions/karpathy.md",
+      "heading": "## Karpathy",
+      "summary": "Think before coding, simplicity first, surgical changes, goal-driven verification"
+    },
+    {
+      "id": "devops",
+      "name": "DevOps",
+      "group": "engineering",
+      "required": false,
+      "source": "assets/conventions/devops.md",
+      "heading": "## DevOps",
+      "summary": "Vertical slicing, best-practices skills, docker/process-compose dev env, K8s/CI delivery",
+      "hints": {
+        "paths": [
+          "docker-compose.yml",
+          "process-compose.yml",
+          "deploy",
+          ".worktrees/deploy"
+        ],
+        "skills": [
+          "devops-best-practices"
+        ]
+      }
+    },
+    {
+      "id": "gsd",
+      "name": "GSD",
+      "group": "sdd",
+      "required": false,
+      "source": "assets/conventions/sdd/gsd.md",
+      "heading": "## GSD",
+      "summary": "GSD workflow via gsdspec, Ponytail gates, self-improve, PROMPTS tracking",
+      "hints": {
+        "skills": [
+          "gsdspec"
+        ],
+        "skill_prefixes": [
+          "gsd-"
+        ],
+        "sources": [
+          "open-gsd/gsd-core"
+        ]
+      }
+    },
+    {
+      "id": "matt",
+      "name": "Matt",
+      "group": "sdd",
+      "required": false,
+      "source": "assets/conventions/sdd/matt.md",
+      "heading": "## Matt",
+      "summary": "Matt Pocock spec/ticket pipeline, Ponytail gates, quick tasks state log",
+      "hints": {
+        "skills": [
+          "to-spec",
+          "to-tickets",
+          "implement",
+          "implement-spec",
+          "grill-with-docs",
+          "setup-matt-pocock-skills"
+        ]
+      }
+    },
+    {
+      "id": "addy",
+      "name": "Addy",
+      "group": "sdd",
+      "required": false,
+      "source": "assets/conventions/sdd/addy.md",
+      "heading": "## Addy",
+      "summary": "Addy Osmani SDD workflow, tasks/plan & todo, UI restoration & delivery stages",
+      "hints": {
+        "skills": [
+          "addyspec"
+        ],
+        "sources": [
+          "addyosmani/agent-skills"
+        ]
+      }
+    },
+    {
+      "id": "superpowers",
+      "name": "Superpowers",
+      "group": "sdd",
+      "required": false,
+      "source": "assets/conventions/sdd/superpowers.md",
+      "heading": "## Superpowers",
+      "summary": "Superpowers roadmap/plan/task execution rules, subagent reviews, retrospective",
+      "hints": {
+        "sources": [
+          "obra/superpowers"
+        ]
+      }
+    }
+  ],
+  "adapters": {
+    "cursor_general_purpose": {
+      "label": "Cursor general-purpose subagent",
+      "files": [
+        {
+          "source": "assets/adapters/cursor/agents/general-purpose.md",
+          "target": ".cursor/agents/general-purpose.md"
+        }
+      ]
+    },
+    "cursor_model_policy": {
+      "label": "Cursor subagent model/effort adapter",
+      "files": [
+        {
+          "source": "assets/adapters/cursor/rules/subagent-model-policy.mdc",
+          "target": ".cursor/rules/subagent-model-policy.mdc"
+        },
+        {
+          "source": "assets/adapters/cursor/hooks/enforce-subagent-model.sh",
+          "target": ".cursor/hooks/enforce-subagent-model.sh",
+          "executable": true
+        }
+      ],
+      "cursor_hook_merge": "assets/adapters/cursor/hooks.json"
+    },
+    "antigravity": {
+      "label": "Antigravity adapter (GEMINI.md)",
+      "files": [
+        {
+          "source": "assets/adapters/antigravity/gemini.md",
+          "target": "GEMINI.md"
+        }
+      ]
+    },
+    "skillsw": {
+      "label": "skillsw (npx skills wrapper)",
+      "files": [
+        {
+          "source": "assets/skillsw",
+          "target": "skillsw",
+          "executable": true
+        }
+      ]
+    }
+  },
+  "superpowers_bundles": {
+    "claude": {
+      "source_dir": "assets/adapters/claude/agents",
+      "target_dir": ".claude/agents",
+      "prefix": "superpowers-"
+    },
+    "codex": {
+      "source_dir": "assets/adapters/codex/agents",
+      "target_dir": ".codex/agents",
+      "prefix": "superpowers-"
+    },
+    "cursor": {
+      "source_dir": "assets/adapters/cursor/agents",
+      "target_dir": ".cursor/agents",
+      "prefix": "superpowers-"
+    }
+  },
+  "proto_template": {
+    "worktree": ".worktrees/proto",
+    "source": "assets/templates/proto/AGENTS.md",
+    "target": ".worktrees/proto/products/prototype/AGENTS.md"
+  },
+  "sensitive_defaults": {
+    "filenames": [
+      ".env",
+      ".env.dev",
+      ".env.test",
+      ".env.prod"
+    ],
+    "devops_dirs": [
+      ".worktrees/deploy"
+    ],
+    "devops_branches": [
+      "deploy"
+    ]
+  }
+}

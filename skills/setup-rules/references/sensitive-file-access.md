@@ -23,7 +23,7 @@ Canonical targets live in project-root `.agents/sensitive-access.json` (Git-trac
 - Accept explicit project-relative `files`, recursive `dirs`, and `branches`. Strip leading `./`/`/` and trailing `/`; reject absolute paths, `..`, and nonportable globs. Strip `refs/heads/` from `branches`.
 - Selected dir is git worktree (`git worktree list --porcelain`) → offer linking its checked-out branch in `branches`.
 - Inspect metadata/config only. Leave protected contents untouched—never read, print, diff, stage, hash, create, or edit files inside protected dirs (including `.worktrees/deploy`).
-- Merge into existing configs; keep unrelated or stricter settings. On re-run/`update`, replace only `sensitive-guard.py` hook entries. Stop on incompatible policy (skip and report in `update`).
+- Merge into existing configs; keep unrelated or stricter settings. On re-run/`update`/`auto-update`, replace only `sensitive-guard.py` hook entries. Stop on incompatible policy (skip and report in `auto-update`).
 - Warn if protected file is tracked or in Git history; denial does not remove history.
 - Rules/prompts are not access controls.
 
@@ -58,7 +58,7 @@ glob_scan_max_depth = 6
 
 ## Layer 2: Shared hook guard
 
-Copy `assets/hooks/sensitive-guard.py` byte-for-byte to `.agents/hooks/sensitive-guard.py` and `chmod +x`. Script locates `<main-repo>/.agents/sensitive-access.json` via `git rev-parse --git-common-dir`, fails closed on broken input/policy, blocks protected paths/globs/symlinks/patches/MCP args/shell/git branch reads and all-branch content scans (allowing metadata commands like `git branch -a`, `git log --all --oneline`), and denies all tools when `cwd` is in a protected dir or on a protected branch. Editing `.agents/sensitive-access.json` and `sensitive-guard.py` stays allowed so `setup-rules` and `update` keep working.
+Copy `assets/hooks/sensitive-guard.py` byte-for-byte to `.agents/hooks/sensitive-guard.py` and `chmod +x`. Script locates `<main-repo>/.agents/sensitive-access.json` via `git rev-parse --git-common-dir`, fails closed on broken input/policy, blocks protected paths/globs/symlinks/patches/MCP args/shell/git branch reads and all-branch content scans (allowing metadata commands like `git branch -a`, `git log --all --oneline`), and denies all tools when `cwd` is in a protected dir or on a protected branch. Editing `.agents/sensitive-access.json` and `sensitive-guard.py` stays allowed so `setup-rules`, `update`, and `auto-update` keep working.
 
 ### Project-level hooks
 
@@ -128,9 +128,9 @@ Launching an Agent inside a protected worktree (e.g. `.worktrees/deploy`) stops 
   - `~/.codex/hooks.json` (`hooks.PreToolUse`, matcher `.*`)
   - `~/.cursor/hooks.json` (`beforeReadFile`, `beforeShellExecution`, `beforeMCPExecution`, `preToolUse`, each `failClosed: true`)
   - `~/.gemini/config/hooks.json` (`sensitive-access-guard.PreToolUse`, matcher `"*"`)
-- Workflow: recommend shim in step 8; list all `~/` targets in step 10 before writing. `update`: install/refresh global shim automatically without prompting.
+- `setup-rules` / `update`: recommend shim when missing or outdated; list all `~/` targets in the confirmation manifest before writing. `auto-update`: install/refresh global shim automatically without prompting.
 
-## Update migration
+## Auto-update migration
 
 Applies only when `.agents/sensitive-access.json` or legacy static denies exist in project (skip sensitive-access writes if project has neither):
 

@@ -1,0 +1,2386 @@
+#!/usr/bin/env python3
+"""Deterministic inspection, planning, installation, and auto-update CLI for setup-rules.
+
+Zero external dependencies (Python 3.9+ stdlib only). Never reads or modifies
+protected file contents; inspects repository metadata and tool configs only.
+"""
+
+import argparse
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+
+try:
+    import tomllib  # type: ignore[attr-defined]
+except ImportError:  # Python < 3.11
+    tomllib = None
+
+SKILL_DIR = Path(__file__).resolve().parent.parent
+CATALOG_PATH = SKILL_DIR / "assets" / "catalog.json"
+GUARD_ASSET_PATH = SKILL_DIR / "assets" / "hooks" / "sensitive-guard.py"
+
+TOOL_DIRS = (".agents", ".agent", ".claude", ".codex", ".cursor")
+WORKTREE_INCLUDE_COMMENT = (
+    "# Copy installed skills to new worktrees; omit .claude/skills/ so Claude Code reads the main checkout's"
+)
+WORKTREE_INCLUDE_ENTRY = "/.agents/skills/"
+CURSOR_WORKTREE_CMD = 'mkdir -p .agents && cp -R "$ROOT_WORKTREE_PATH/.agents/skills" .agents/'
+GLOB_META_CHARS = set("*?[{")
+FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+TOML_HEADER_RE = re.compile(r"^\s*\[([^\[\]]+)\]\s*(?:#.*)?$")
+TOML_KV_RE = re.compile(r"^\s*(\"[^\"]+\"|'[^']+'|[A-Za-z0-9_-]+)\s*=\s*(.+?)\s*$")
+SENSITIVE_LIMITATIONS = [
+    "Codex project hooks and `.codex/config.toml` require project trust in Codex and apply to new sessions.",
+    "Antigravity desktop/IDE requires manually enabling project Strict Mode and project read denial (global `~/.gemini/antigravity-cli/settings.json` is left untouched).",
+    "Opening a protected worktree directly as a standalone IDE workspace can still expose files to background IDE indexing.",
+    "Shared `.git/objects` and non-sandboxed subprocesses remain outside hook boundaries; denial does not purge existing Git history.",
+]
+
+
+# ---------------------------------------------------------------------------
+# Basic helpers
+# ---------------------------------------------------------------------------
+
+
+def load_catalog() -> Dict[str, Any]:
+    with CATALOG_PATH.open("r", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def run_git(root: Path, args: Sequence[str], check: bool = False) -> Tuple[int, str, str]:
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), *args],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        if check:
+            raise RuntimeError(f"git {' '.join(args)} failed: {exc}") from exc
+        return 1, "", str(exc)
+    if check and proc.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)} failed ({proc.returncode}): {proc.stderr.strip()}")
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def resolve_project_root(root_arg: Optional[str]) -> Tuple[Path, bool]:
+    if root_arg:
+        p = Path(root_arg).expanduser().resolve()
+        rc, _, _ = run_git(p, ["rev-parse", "--is-inside-work-tree"])
+        return p, rc == 0
+    cwd = Path.cwd().resolve()
+    rc, out, _ = run_git(cwd, ["rev-parse", "--show-toplevel"])
+    if rc == 0 and out.strip():
+        return Path(out.strip()).resolve(), True
+    return cwd, False
+
+
+def resolve_home(home_arg: Optional[str]) -> Path:
+    if home_arg:
+        return Path(home_arg).expanduser().resolve()
+    return Path.home().resolve()
+
+
+def dedup_preserve(items: Sequence[str]) -> List[str]:
+    seen: Set[str] = set()
+    out: List[str] = []
+    for item in items:
+        if item not in seen:
+            seen.add(item)
+            out.append(item)
+    return out
+
+
+def is_executable(path: Path) -> bool:
+    try:
+        return bool(path.stat().st_mode & stat.S_IXUSR)
+    except OSError:
+        return False
+
+
+def ensure_executable(path: Path) -> None:
+    mode = path.stat().st_mode
+    path.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+
+def write_bytes(path: Path, data: bytes, executable: bool = False) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    if executable:
+        ensure_executable(path)
+
+
+def format_json(obj: Any) -> bytes:
+    return (json.dumps(obj, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def load_json_file(path: Path) -> Tuple[Optional[Any], Optional[str]]:
+    if not path.exists():
+        return None, None
+    try:
+        with path.open("r", encoding="utf-8") as fh:
+            return json.load(fh), None
+    except (OSError, ValueError) as exc:
+        return None, f"Invalid JSON in {path}: {exc}"
+
+
+# ---------------------------------------------------------------------------
+# Normalization & policy validation (mirrors sensitive-guard.py)
+# ---------------------------------------------------------------------------
+
+
+def normalize_rel_path(raw: str, kind: str) -> str:
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError(f"Empty entry in sensitive `{kind}`")
+    cleaned = raw.strip().replace("\\", "/")
+    if cleaned.startswith("/") or cleaned.startswith("~") or re.match(r"^[A-Za-z]:/", cleaned):
+        raise ValueError(f"Absolute path not allowed in sensitive `{kind}`: {raw}")
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    cleaned = cleaned.rstrip("/")
+    parts = [p for p in cleaned.split("/") if p]
+    if not parts or any(p in (".", "..") for p in parts):
+        raise ValueError(f"Invalid relative path in sensitive `{kind}`: {raw}")
+    if any(ch in GLOB_META_CHARS for ch in cleaned):
+        raise ValueError(f"Glob characters are not allowed in sensitive `{kind}`: {raw}")
+    if kind == "filenames" and len(parts) != 1:
+        raise ValueError(f"Bare filename required in sensitive `filenames`: {raw}")
+    return "/".join(parts)
+
+
+def normalize_branch(raw: str) -> str:
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError("Empty branch entry in sensitive `branches`")
+    branch = raw.strip()
+    if branch.startswith("refs/heads/"):
+        branch = branch[len("refs/heads/") :]
+    if not branch or any(ch.isspace() for ch in branch):
+        raise ValueError(f"Invalid branch name in sensitive `branches`: {raw}")
+    return branch
+
+
+def normalize_policy(raw_policy: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "version": 1,
+        "filenames": dedup_preserve([normalize_rel_path(x, "filenames") for x in raw_policy.get("filenames", [])]),
+        "files": dedup_preserve([normalize_rel_path(x, "files") for x in raw_policy.get("files", [])]),
+        "dirs": dedup_preserve([normalize_rel_path(x, "dirs") for x in raw_policy.get("dirs", [])]),
+        "branches": dedup_preserve([normalize_branch(x) for x in raw_policy.get("branches", [])]),
+    }
+
+
+# ---------------------------------------------------------------------------
+# CLAUDE.local.md H2 parsing & assembly
+# ---------------------------------------------------------------------------
+
+
+def parse_claude_local(path: Path, catalog: Dict[str, Any]) -> Tuple[List[str], List[Tuple[str, str]]]:
+    """Return (matched_convention_ids_in_catalog_order, [(h2_heading, section_text), ...])."""
+    if not path.is_file():
+        return [], []
+    text = path.read_text(encoding="utf-8")
+    heading_to_id = {c["heading"]: c["id"] for c in catalog["conventions"]}
+    lines = text.splitlines(keepends=True)
+
+    sections: List[Tuple[str, List[str]]] = []
+    cur_heading: Optional[str] = None
+    cur_lines: List[str] = []
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+
+    for line in lines:
+        stripped = line.strip()
+        m_fence = FENCE_RE.match(line)
+        if m_fence:
+            marker = m_fence.group(1)
+            if not in_fence:
+                in_fence = True
+                fence_char = marker[0]
+                fence_len = len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_len:
+                in_fence = False
+        if not in_fence and line.startswith("## "):
+            if cur_heading is not None:
+                sections.append((cur_heading, cur_lines))
+            cur_heading = stripped
+            cur_lines = [line]
+        elif cur_heading is not None:
+            cur_lines.append(line)
+
+    if cur_heading is not None:
+        sections.append((cur_heading, cur_lines))
+
+    matched_set: Set[str] = set()
+    custom_sections: List[Tuple[str, str]] = []
+    for heading, sec_lines in sections:
+        conv_id = heading_to_id.get(heading)
+        if conv_id:
+            matched_set.add(conv_id)
+        else:
+            body = "".join(sec_lines).strip("\n")
+            custom_sections.append((heading, body))
+
+    ordered_matched = [c["id"] for c in catalog["conventions"] if c["id"] in matched_set]
+    return ordered_matched, custom_sections
+
+
+def assemble_claude_local(
+    conv_ids: Sequence[str],
+    catalog: Dict[str, Any],
+    custom_sections: Sequence[Tuple[str, str]] = (),
+) -> bytes:
+    selected = set(conv_ids) | {"core"}
+    chunks: List[bytes] = []
+    for conv in catalog["conventions"]:
+        if conv["id"] in selected:
+            raw = (SKILL_DIR / conv["source"]).read_bytes()
+            if chunks and not chunks[-1].endswith(b"\n"):
+                chunks.append(b"\n")
+            chunks.append(raw)
+    result = b"".join(chunks)
+    if not result.endswith(b"\n"):
+        result += b"\n"
+    for _, body in custom_sections:
+        if body:
+            result += b"\n" + body.encode("utf-8") + b"\n"
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Git worktrees & metadata inspection (never touches protected contents)
+# ---------------------------------------------------------------------------
+
+
+def list_worktrees(root: Path, is_git: bool) -> List[Dict[str, Optional[str]]]:
+    if not is_git:
+        return []
+    rc, out, _ = run_git(root, ["worktree", "list", "--porcelain"])
+    if rc != 0 or not out:
+        return []
+    root_real = root.resolve()
+    records: List[Dict[str, Optional[str]]] = []
+    wt_path: Optional[Path] = None
+    wt_branch: Optional[str] = None
+    for line in out.splitlines() + [""]:
+        if not line.strip():
+            if wt_path is not None:
+                wt_real = wt_path.resolve()
+                rel: Optional[str] = None
+                try:
+                    rel_p = wt_real.relative_to(root_real)
+                    rel = "." if str(rel_p) == "." else rel_p.as_posix()
+                except ValueError:
+                    rel = None
+                if rel and rel != ".":
+                    records.append({"rel_path": rel, "branch": wt_branch})
+            wt_path = None
+            wt_branch = None
+            continue
+        if line.startswith("worktree "):
+            wt_path = Path(line[len("worktree ") :].strip())
+        elif line.startswith("branch refs/heads/"):
+            wt_branch = line[len("branch refs/heads/") :].strip()
+    return records
+
+
+def check_protected_git_exposure(root: Path, is_git: bool, policy: Dict[str, Any]) -> List[str]:
+    """Warn if protected targets are tracked or appear in Git history (metadata only)."""
+    if not is_git:
+        return []
+    warnings: List[str] = []
+    rc, ls_out, _ = run_git(root, ["ls-files"])
+    tracked = ls_out.splitlines() if rc == 0 else []
+
+    for name in policy["filenames"]:
+        matched = [p for p in tracked if os.path.basename(p) == name]
+        if matched:
+            warnings.append(f"Protected filename `{name}` is currently tracked in Git ({', '.join(matched[:3])}); denial does not remove Git history.")
+            continue
+        rc_h, hist, _ = run_git(root, ["log", "--all", "--format=%H", "-n", "1", "--", f":(glob)**/{name}", name])
+        if rc_h == 0 and hist.strip():
+            warnings.append(f"Protected filename `{name}` appears in Git history; denial does not remove history.")
+
+    for rel in policy["files"]:
+        if rel in tracked:
+            warnings.append(f"Protected file `{rel}` is currently tracked in Git; denial does not remove Git history.")
+            continue
+        rc_h, hist, _ = run_git(root, ["log", "--all", "--format=%H", "-n", "1", "--", rel])
+        if rc_h == 0 and hist.strip():
+            warnings.append(f"Protected file `{rel}` appears in Git history; denial does not remove history.")
+
+    for rel_dir in policy["dirs"]:
+        prefix = rel_dir + "/"
+        if any(p == rel_dir or p.startswith(prefix) for p in tracked):
+            warnings.append(f"Protected directory `{rel_dir}` has tracked files in Git; denial does not remove Git history.")
+            continue
+        rc_h, hist, _ = run_git(root, ["log", "--all", "--format=%H", "-n", "1", "--", rel_dir])
+        if rc_h == 0 and hist.strip():
+            warnings.append(f"Protected directory `{rel_dir}` appears in Git history; denial does not remove history.")
+
+    return warnings
+
+
+# ---------------------------------------------------------------------------
+# TOML parsing, posture check, and comment-preserving merge for .codex/config.toml
+# ---------------------------------------------------------------------------
+
+
+def _toml_key_parts(header: str) -> List[str]:
+    parts: List[str] = []
+    cur: List[str] = []
+    quote: Optional[str] = None
+    escaped = False
+    for ch in header.strip():
+        if escaped:
+            cur.append(ch)
+            escaped = False
+            continue
+        if quote:
+            if ch == "\\" and quote == '"':
+                escaped = True
+            elif ch == quote:
+                quote = None
+            else:
+                cur.append(ch)
+            continue
+        if ch in ('"', "'"):
+            quote = ch
+        elif ch == ".":
+            parts.append("".join(cur).strip())
+            cur = []
+        else:
+            cur.append(ch)
+    parts.append("".join(cur).strip())
+    return [p for p in parts if p]
+
+
+def _toml_unquote_key(raw_key: str) -> str:
+    k = raw_key.strip()
+    if (k.startswith('"') and k.endswith('"')) or (k.startswith("'") and k.endswith("'")):
+        if k.startswith('"'):
+            return json.loads(k)
+        return k[1:-1]
+    return k
+
+
+def _toml_format_key(part: str) -> str:
+    if re.fullmatch(r"[A-Za-z0-9_-]+", part):
+        return part
+    return json.dumps(part)
+
+
+def _parse_toml_fallback(text: str) -> Dict[str, Any]:
+    """Minimal TOML subset parser used only when Python < 3.11 lacks tomllib."""
+    root: Dict[str, Any] = {}
+    cur_tbl = root
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        m_hdr = TOML_HEADER_RE.match(raw_line)
+        if m_hdr:
+            parts = _toml_key_parts(m_hdr.group(1))
+            if not parts:
+                raise ValueError(f"Empty TOML table header: {raw_line}")
+            cur_tbl = root
+            for p in parts:
+                nxt = cur_tbl.setdefault(p, {})
+                if not isinstance(nxt, dict):
+                    raise ValueError(f"TOML key conflict at {p}")
+                cur_tbl = nxt
+            continue
+        m_kv = TOML_KV_RE.match(raw_line)
+        if not m_kv:
+            raise ValueError(f"Unsupported or invalid TOML line: {raw_line}")
+        k = _toml_unquote_key(m_kv.group(1))
+        val_raw = m_kv.group(2).split("#", 1)[0].strip()
+        if val_raw.startswith('"') and val_raw.endswith('"'):
+            val: Any = json.loads(val_raw)
+        elif val_raw.startswith("'") and val_raw.endswith("'"):
+            val = val_raw[1:-1]
+        elif val_raw in ("true", "false"):
+            val = val_raw == "true"
+        elif re.fullmatch(r"-?\d+", val_raw):
+            val = int(val_raw)
+        else:
+            val = val_raw
+        cur_tbl[k] = val
+    return root
+
+
+def parse_toml(text: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    try:
+        if tomllib is not None:
+            return tomllib.loads(text), None
+        return _parse_toml_fallback(text), None
+    except Exception as exc:
+        return None, str(exc)
+
+
+def check_codex_posture(data: Dict[str, Any]) -> Optional[str]:
+    if "managed" in data or "managed_config" in data:
+        return "Incompatible Codex config: managed permission posture detected."
+    default_perm = data.get("default_permissions")
+    if isinstance(default_perm, str) and "danger-full-access" in default_perm:
+        return "Incompatible Codex config: danger-full-access default_permissions detected."
+    sandbox_mode = data.get("sandbox_mode")
+    if isinstance(sandbox_mode, str):
+        if "danger-full-access" in sandbox_mode:
+            return "Incompatible Codex config: danger-full-access sandbox_mode detected."
+        if not default_perm:
+            return "Incompatible Codex config: legacy sandbox_mode posture detected without default_permissions."
+    perms = data.get("permissions")
+    if isinstance(perms, dict):
+        profile = default_perm if isinstance(default_perm, str) and default_perm else "project-edit"
+        prof_cfg = perms.get(profile)
+        if isinstance(prof_cfg, dict):
+            if "danger-full-access" in str(prof_cfg.get("extends", "")):
+                return f"Incompatible Codex config: profile `{profile}` uses danger-full-access."
+    return None
+
+
+def codex_deny_patterns(policy: Dict[str, Any]) -> List[str]:
+    pats: List[str] = []
+    for name in policy["filenames"]:
+        pats.append(name)
+        pats.append(f"**/{name}")
+    for f in policy["files"]:
+        pats.append(f)
+    for d in policy["dirs"]:
+        pats.append(d)
+    return dedup_preserve(pats)
+
+
+def merge_codex_config_toml(existing_text: Optional[str], policy: Dict[str, Any]) -> Tuple[Optional[bytes], Optional[str]]:
+    patterns = codex_deny_patterns(policy)
+    if existing_text is None:
+        lines = [
+            'default_permissions = "project-edit"',
+            "",
+            "[permissions.project-edit]",
+            'extends = ":workspace"',
+            "",
+            "[permissions.project-edit.filesystem]",
+            "glob_scan_max_depth = 6",
+            "",
+            '[permissions.project-edit.filesystem.":workspace_roots"]',
+        ]
+        for pat in patterns:
+            lines.append(f'{json.dumps(pat)} = "deny"')
+        rendered = "\n".join(lines) + "\n"
+        _, err = parse_toml(rendered)
+        if err:
+            return None, f"Generated invalid Codex TOML: {err}"
+        return rendered.encode("utf-8"), None
+
+    data, err = parse_toml(existing_text)
+    if err or data is None:
+        return None, f"Unparseable `.codex/config.toml`: {err}"
+    posture_err = check_codex_posture(data)
+    if posture_err:
+        return None, posture_err
+
+    profile = data.get("default_permissions")
+    if not isinstance(profile, str) or not profile.strip():
+        profile = "project-edit"
+    prof_key = _toml_format_key(profile)
+
+    # Split TOML into (header_parts_or_None, lines) blocks so comments and unrelated keys stay verbatim.
+    blocks: List[Tuple[Optional[Tuple[str, ...]], List[str]]] = []
+    cur_header: Optional[Tuple[str, ...]] = None
+    cur_lines: List[str] = []
+    for raw_line in existing_text.splitlines(keepends=True):
+        m_hdr = TOML_HEADER_RE.match(raw_line)
+        if m_hdr:
+            blocks.append((cur_header, cur_lines))
+            cur_header = tuple(_toml_key_parts(m_hdr.group(1)))
+            cur_lines = [raw_line]
+        else:
+            cur_lines.append(raw_line)
+    blocks.append((cur_header, cur_lines))
+
+    def find_block(target: Tuple[str, ...]) -> Optional[int]:
+        for idx, (hdr, _) in enumerate(blocks):
+            if hdr == target:
+                return idx
+        return None
+
+    def append_lines_to_block(idx: int, new_lines: Sequence[str]) -> None:
+        blk = blocks[idx][1]
+        insert_at = len(blk)
+        while insert_at > 0 and blk[insert_at - 1].strip() == "":
+            insert_at -= 1
+        if insert_at > 0 and not blk[insert_at - 1].endswith("\n"):
+            blk[insert_at - 1] += "\n"
+        for offset, ln in enumerate(new_lines):
+            blk.insert(insert_at + offset, ln if ln.endswith("\n") else ln + "\n")
+
+    def add_section(hdr: Tuple[str, ...], header_str: str, body_lines: Sequence[str]) -> None:
+        if blocks and blocks[-1][1]:
+            last_blk = blocks[-1][1]
+            if not last_blk[-1].endswith("\n"):
+                last_blk[-1] += "\n"
+            if last_blk[-1].strip() != "":
+                last_blk.append("\n")
+        lines_out = [header_str + "\n"] + [ln if ln.endswith("\n") else ln + "\n" for ln in body_lines]
+        blocks.append((hdr, lines_out))
+
+    # 1. Ensure top-level default_permissions
+    if not isinstance(data.get("default_permissions"), str) or not data.get("default_permissions"):
+        top_idx = find_block(None)
+        if top_idx is not None:
+            append_lines_to_block(top_idx, [f"default_permissions = {json.dumps(profile)}"])
+        else:
+            blocks.insert(0, (None, [f"default_permissions = {json.dumps(profile)}\n", "\n"]))
+
+    # 2. Ensure [permissions.<profile>]
+    prof_hdr = ("permissions", profile)
+    if find_block(prof_hdr) is None and not isinstance((data.get("permissions") or {}).get(profile), dict):
+        add_section(prof_hdr, f"[permissions.{prof_key}]", ['extends = ":workspace"'])
+
+    # 3. Ensure [permissions.<profile>.filesystem] glob_scan_max_depth >= 6
+    fs_hdr = ("permissions", profile, "filesystem")
+    fs_data = ((data.get("permissions") or {}).get(profile) or {}).get("filesystem")
+    existing_depth = fs_data.get("glob_scan_max_depth") if isinstance(fs_data, dict) else None
+    need_depth = not (isinstance(existing_depth, int) and existing_depth >= 6)
+    fs_idx = find_block(fs_hdr)
+    if fs_idx is None:
+        if need_depth:
+            add_section(fs_hdr, f"[permissions.{prof_key}.filesystem]", ["glob_scan_max_depth = 6"])
+    elif need_depth:
+        replaced = False
+        for i, ln in enumerate(blocks[fs_idx][1]):
+            m_kv = TOML_KV_RE.match(ln)
+            if m_kv and _toml_unquote_key(m_kv.group(1)) == "glob_scan_max_depth":
+                blocks[fs_idx][1][i] = "glob_scan_max_depth = 6\n"
+                replaced = True
+                break
+        if not replaced:
+            append_lines_to_block(fs_idx, ["glob_scan_max_depth = 6"])
+
+    # 4. Ensure [permissions.<profile>.filesystem.":workspace_roots"] deny entries
+    ws_hdr = ("permissions", profile, "filesystem", ":workspace_roots")
+    ws_data = fs_data.get(":workspace_roots") if isinstance(fs_data, dict) else None
+    existing_ws = ws_data if isinstance(ws_data, dict) else {}
+    missing_pats = [pat for pat in patterns if existing_ws.get(pat) != "deny"]
+
+    ws_idx = find_block(ws_hdr)
+    if ws_idx is None:
+        if missing_pats or not existing_ws:
+            add_section(
+                ws_hdr,
+                f'[permissions.{prof_key}.filesystem.":workspace_roots"]',
+                [f'{json.dumps(pat)} = "deny"' for pat in patterns if pat not in existing_ws],
+            )
+    elif missing_pats:
+        to_append: List[str] = []
+        for pat in missing_pats:
+            if pat in existing_ws:
+                return None, f"Incompatible Codex config: protected target `{pat}` has non-deny rule `{existing_ws[pat]}`."
+            to_append.append(f'{json.dumps(pat)} = "deny"')
+        if to_append:
+            append_lines_to_block(ws_idx, to_append)
+
+    rendered = "".join("".join(blk) for _, blk in blocks)
+    if rendered and not rendered.endswith("\n"):
+        rendered += "\n"
+    _, check_err = parse_toml(rendered)
+    if check_err:
+        return None, f"Merged `.codex/config.toml` failed TOML validation: {check_err}"
+    return rendered.encode("utf-8"), None
+
+
+# ---------------------------------------------------------------------------
+# Ignore files (.gitignore, .cursorignore, .worktreeinclude)
+# ---------------------------------------------------------------------------
+
+
+def _ignore_entry_present(existing_lines: Sequence[str], entry: str) -> bool:
+    anchored = entry.startswith("/")
+    norm_target = entry.lstrip("/")
+    for raw in existing_lines:
+        s = raw.strip()
+        if not s or s.startswith("#"):
+            continue
+        if s == entry:
+            return True
+        # An unanchored rule (e.g. `.worktrees/`) is a superset of an anchored rule (`/.worktrees/`),
+        # whereas an anchored rule (`/.env`) is narrower than a bare filename (`.env`).
+        if anchored and s == norm_target:
+            return True
+    return False
+
+
+def merge_ignore_file(existing_text: Optional[str], entries: Sequence[str]) -> Tuple[bytes, List[str]]:
+    base = existing_text or ""
+    lines = base.splitlines()
+    added: List[str] = []
+    for entry in dedup_preserve(list(entries)):
+        if not _ignore_entry_present(lines, entry):
+            added.append(entry)
+    if not added:
+        return base.encode("utf-8"), []
+    out = base
+    if out and not out.endswith("\n"):
+        out += "\n"
+    out += "\n".join(added) + "\n"
+    return out.encode("utf-8"), added
+
+
+def merge_worktreeinclude(existing_text: Optional[str]) -> Tuple[bytes, bool]:
+    base = existing_text or ""
+    lines = base.splitlines()
+    entry_idx: Optional[int] = None
+    for idx, line in enumerate(lines):
+        if line.strip() == WORKTREE_INCLUDE_ENTRY:
+            entry_idx = idx
+            break
+    if entry_idx is not None:
+        if entry_idx > 0 and lines[entry_idx - 1].strip() == WORKTREE_INCLUDE_COMMENT:
+            return base.encode("utf-8"), False
+        lines.insert(entry_idx, WORKTREE_INCLUDE_COMMENT)
+        return ("\n".join(lines) + "\n").encode("utf-8"), True
+    out = base
+    if out and not out.endswith("\n"):
+        out += "\n"
+    out += f"{WORKTREE_INCLUDE_COMMENT}\n{WORKTREE_INCLUDE_ENTRY}\n"
+    return out.encode("utf-8"), True
+
+
+def merge_cursor_worktrees_json(existing_path: Path) -> Tuple[Optional[bytes], bool, Optional[str]]:
+    data, err = load_json_file(existing_path)
+    if err:
+        return None, False, err
+    if data is None:
+        obj: Dict[str, Any] = {"setup-worktree-unix": [CURSOR_WORKTREE_CMD]}
+        return format_json(obj), True, None
+    if not isinstance(data, dict):
+        return None, False, f"{existing_path} must be a JSON object"
+    obj = json.loads(json.dumps(data))
+    key = "setup-worktree-unix"
+    cur = obj.get(key)
+    if cur is None:
+        obj[key] = [CURSOR_WORKTREE_CMD]
+        return format_json(obj), True, None
+    if isinstance(cur, list):
+        if CURSOR_WORKTREE_CMD in cur:
+            return format_json(obj), False, None
+        obj[key] = list(cur) + [CURSOR_WORKTREE_CMD]
+        return format_json(obj), True, None
+    if isinstance(cur, str):
+        if CURSOR_WORKTREE_CMD in cur:
+            return format_json(obj), False, None
+        obj[key] = [cur, CURSOR_WORKTREE_CMD]
+        return format_json(obj), True, None
+    return None, False, f"`{key}` in {existing_path} has unsupported type"
+
+
+# ---------------------------------------------------------------------------
+# JSON config & hook mergers (Claude, Codex, Cursor, Antigravity)
+# ---------------------------------------------------------------------------
+
+
+def _merge_pretool_hook_list(existing: Any, canonical_entry: Dict[str, Any], marker: str) -> List[Any]:
+    """Replace only matching hook entries containing `marker`, keeping all unrelated hooks."""
+    items = list(existing) if isinstance(existing, list) else []
+    result: List[Any] = []
+    inserted = False
+
+    for entry in items:
+        if not isinstance(entry, dict):
+            result.append(entry)
+            continue
+        sub_hooks = entry.get("hooks")
+        if not isinstance(sub_hooks, list):
+            result.append(entry)
+            continue
+        kept_sub = [
+            h
+            for h in sub_hooks
+            if not (isinstance(h, dict) and marker in str(h.get("command", "")))
+        ]
+        had_marker = len(kept_sub) != len(sub_hooks)
+        if had_marker and not kept_sub:
+            if not inserted:
+                result.append(canonical_entry)
+                inserted = True
+            continue
+        if had_marker:
+            new_entry = dict(entry)
+            new_entry["hooks"] = kept_sub
+            result.append(new_entry)
+        else:
+            result.append(entry)
+
+    if not inserted:
+        result.append(canonical_entry)
+    return result
+
+
+def _merge_cursor_hook_bucket(existing: Any, canonical_entry: Dict[str, Any], marker: str) -> List[Any]:
+    items = list(existing) if isinstance(existing, list) else []
+    result: List[Any] = []
+    inserted = False
+    for entry in items:
+        if isinstance(entry, dict) and marker in str(entry.get("command", "")):
+            if not inserted:
+                result.append(canonical_entry)
+                inserted = True
+            continue
+        result.append(entry)
+    if not inserted:
+        result.append(canonical_entry)
+    return result
+
+
+def claude_deny_entries(policy: Dict[str, Any]) -> List[str]:
+    entries: List[str] = []
+    for name in policy["filenames"]:
+        for tool in ("Read", "Grep", "Glob"):
+            entries.append(f"{tool}({name})")
+    for f in policy["files"]:
+        for tool in ("Read", "Grep", "Glob"):
+            entries.append(f"{tool}(/{f})")
+    for d in policy["dirs"]:
+        for tool in ("Read", "Grep", "Glob"):
+            entries.append(f"{tool}(/{d}/**)")
+    return dedup_preserve(entries)
+
+
+def cursor_cli_deny_entries(policy: Dict[str, Any]) -> List[str]:
+    entries: List[str] = []
+    for name in policy["filenames"]:
+        entries.append(f"Read({name})")
+        entries.append(f"Read(**/{name})")
+    for f in policy["files"]:
+        entries.append(f"Read({f})")
+    for d in policy["dirs"]:
+        entries.append(f"Read({d}/**)")
+    return dedup_preserve(entries)
+
+
+def ignore_entries_from_policy(policy: Dict[str, Any]) -> List[str]:
+    entries: List[str] = []
+    for name in policy["filenames"]:
+        entries.append(name)
+    for f in policy["files"]:
+        entries.append(f"/{f}")
+    for d in policy["dirs"]:
+        entries.append(f"/{d}/")
+    return dedup_preserve(entries)
+
+
+def canonical_claude_hook(scope: str) -> Dict[str, Any]:
+    cmd = (
+        'python3 "${CLAUDE_PROJECT_DIR}/.agents/hooks/sensitive-guard.py" --agent claude'
+        if scope == "project"
+        else 'python3 "$HOME/.agents/hooks/sensitive-guard.py" --agent claude --scope global'
+    )
+    return {
+        "matcher": ".*",
+        "hooks": [{"type": "command", "command": cmd, "timeout": 10}],
+    }
+
+
+def canonical_codex_hook(scope: str) -> Dict[str, Any]:
+    cmd = (
+        "python3 .agents/hooks/sensitive-guard.py --agent codex"
+        if scope == "project"
+        else 'python3 "$HOME/.agents/hooks/sensitive-guard.py" --agent codex --scope global'
+    )
+    return {
+        "matcher": ".*",
+        "hooks": [{"type": "command", "command": cmd, "timeout": 10}],
+    }
+
+
+def canonical_cursor_guard_hook(scope: str) -> Dict[str, Any]:
+    cmd = (
+        "python3 .agents/hooks/sensitive-guard.py --agent cursor"
+        if scope == "project"
+        else 'python3 "$HOME/.agents/hooks/sensitive-guard.py" --agent cursor --scope global'
+    )
+    return {"command": cmd, "timeout": 10, "failClosed": True}
+
+
+def canonical_antigravity_hook(scope: str) -> Dict[str, Any]:
+    cmd = (
+        "python3 ./hooks/sensitive-guard.py --agent antigravity"
+        if scope == "project"
+        else 'python3 "$HOME/.agents/hooks/sensitive-guard.py" --agent antigravity --scope global'
+    )
+    return {
+        "PreToolUse": [
+            {
+                "matcher": "*",
+                "hooks": [{"type": "command", "command": cmd, "timeout": 10}],
+            }
+        ]
+    }
+
+
+def merge_claude_settings(
+    path: Path,
+    policy: Optional[Dict[str, Any]],
+    scope: str = "project",
+) -> Tuple[Optional[bytes], Optional[str]]:
+    data, err = load_json_file(path)
+    if err:
+        return None, err
+    if data is None:
+        obj: Dict[str, Any] = {}
+    elif isinstance(data, dict):
+        obj = json.loads(json.dumps(data))
+    else:
+        return None, f"{path} must be a JSON object"
+
+    if scope == "project" and policy is not None:
+        perms = obj.setdefault("permissions", {})
+        if not isinstance(perms, dict):
+            return None, f"`permissions` in {path} must be an object"
+        deny = perms.get("deny", [])
+        if not isinstance(deny, list):
+            return None, f"`permissions.deny` in {path} must be a list"
+        perms["deny"] = dedup_preserve(list(deny) + claude_deny_entries(policy))
+
+    hooks = obj.setdefault("hooks", {})
+    if not isinstance(hooks, dict):
+        return None, f"`hooks` in {path} must be an object"
+    hooks["PreToolUse"] = _merge_pretool_hook_list(
+        hooks.get("PreToolUse"), canonical_claude_hook(scope), "sensitive-guard.py"
+    )
+    return format_json(obj), None
+
+
+def merge_codex_hooks(path: Path, scope: str = "project") -> Tuple[Optional[bytes], Optional[str]]:
+    data, err = load_json_file(path)
+    if err:
+        return None, err
+    if data is None:
+        obj: Dict[str, Any] = {}
+    elif isinstance(data, dict):
+        obj = json.loads(json.dumps(data))
+    else:
+        return None, f"{path} must be a JSON object"
+
+    hooks = obj.setdefault("hooks", {})
+    if not isinstance(hooks, dict):
+        return None, f"`hooks` in {path} must be an object"
+    hooks["PreToolUse"] = _merge_pretool_hook_list(
+        hooks.get("PreToolUse"), canonical_codex_hook(scope), "sensitive-guard.py"
+    )
+    return format_json(obj), None
+
+
+def merge_cursor_cli_json(path: Path, policy: Dict[str, Any]) -> Tuple[Optional[bytes], Optional[str]]:
+    data, err = load_json_file(path)
+    if err:
+        return None, err
+    if data is None:
+        obj: Dict[str, Any] = {}
+    elif isinstance(data, dict):
+        obj = json.loads(json.dumps(data))
+    else:
+        return None, f"{path} must be a JSON object"
+
+    perms = obj.setdefault("permissions", {})
+    if not isinstance(perms, dict):
+        return None, f"`permissions` in {path} must be an object"
+    if "allow" not in perms:
+        perms["allow"] = []
+    elif not isinstance(perms["allow"], list):
+        return None, f"`permissions.allow` in {path} must be a list"
+    deny = perms.get("deny", [])
+    if not isinstance(deny, list):
+        return None, f"`permissions.deny` in {path} must be a list"
+    perms["deny"] = dedup_preserve(list(deny) + cursor_cli_deny_entries(policy))
+    return format_json(obj), None
+
+
+def merge_cursor_hooks_json(
+    path: Path,
+    include_model_policy: bool,
+    include_sensitive_guard: bool,
+    scope: str = "project",
+    catalog: Optional[Dict[str, Any]] = None,
+) -> Tuple[Optional[bytes], Optional[str]]:
+    data, err = load_json_file(path)
+    if err:
+        return None, err
+    if data is None:
+        obj: Dict[str, Any] = {"version": 1, "hooks": {}}
+    elif isinstance(data, dict):
+        obj = json.loads(json.dumps(data))
+    else:
+        return None, f"{path} must be a JSON object"
+
+    obj.setdefault("version", 1)
+    hooks = obj.setdefault("hooks", {})
+    if not isinstance(hooks, dict):
+        return None, f"`hooks` in {path} must be an object"
+
+    if include_model_policy and scope == "project":
+        src_rel = (catalog or load_catalog())["adapters"]["cursor_model_policy"]["cursor_hook_merge"]
+        src_data = json.loads((SKILL_DIR / src_rel).read_text(encoding="utf-8"))
+        sub_entry = src_data["hooks"]["subagentStart"][0]
+        hooks["subagentStart"] = _merge_cursor_hook_bucket(
+            hooks.get("subagentStart"), sub_entry, "enforce-subagent-model.sh"
+        )
+
+    if include_sensitive_guard:
+        guard_entry = canonical_cursor_guard_hook(scope)
+        for bucket in ("beforeReadFile", "beforeShellExecution", "beforeMCPExecution", "preToolUse"):
+            hooks[bucket] = _merge_cursor_hook_bucket(hooks.get(bucket), guard_entry, "sensitive-guard.py")
+
+    return format_json(obj), None
+
+
+def merge_antigravity_hooks(path: Path, scope: str = "project") -> Tuple[Optional[bytes], Optional[str]]:
+    data, err = load_json_file(path)
+    if err:
+        return None, err
+    if data is None:
+        obj: Dict[str, Any] = {}
+    elif isinstance(data, dict):
+        obj = json.loads(json.dumps(data))
+    else:
+        return None, f"{path} must be a JSON object"
+
+    obj["sensitive-access-guard"] = canonical_antigravity_hook(scope)
+    return format_json(obj), None
+
+
+# ---------------------------------------------------------------------------
+# Legacy sensitive-access detection & synthesis
+# ---------------------------------------------------------------------------
+
+
+def _classify_legacy_pattern(raw: str, filenames: List[str], files: List[str], dirs: List[str]) -> None:
+    s = raw.strip()
+    if not s or s.startswith("!"):
+        return
+    if s.startswith("**/"):
+        tail = s[3:]
+        if "/" not in tail and not any(ch in GLOB_META_CHARS for ch in tail):
+            filenames.append(tail)
+        return
+    if s.endswith("/**"):
+        d = s[:-3].lstrip("/").rstrip("/")
+        if d and not any(ch in GLOB_META_CHARS for ch in d) and ".." not in d.split("/"):
+            dirs.append(d)
+        return
+    if s.endswith("/"):
+        d = s.lstrip("/").rstrip("/")
+        if d and not any(ch in GLOB_META_CHARS for ch in d) and ".." not in d.split("/"):
+            dirs.append(d)
+        return
+    if any(ch in GLOB_META_CHARS for ch in s):
+        return
+    if "/" not in s:
+        filenames.append(s)
+        return
+    f = s.lstrip("/")
+    if f and ".." not in f.split("/"):
+        files.append(f)
+
+
+def detect_sensitive_state(
+    root: Path,
+    installed_conventions: Sequence[str],
+    catalog: Dict[str, Any],
+) -> Dict[str, Any]:
+    policy_path = root / ".agents" / "sensitive-access.json"
+    if policy_path.is_file():
+        data, err = load_json_file(policy_path)
+        if err or not isinstance(data, dict):
+            return {
+                "mode": "policy_error",
+                "error": err or f"{policy_path} must be a JSON object",
+                "policy": None,
+                "legacy_sources": [],
+            }
+        try:
+            norm = normalize_policy(data)
+        except ValueError as exc:
+            return {"mode": "policy_error", "error": str(exc), "policy": None, "legacy_sources": []}
+        return {"mode": "policy", "policy": norm, "legacy_sources": []}
+
+    filenames: List[str] = []
+    files: List[str] = []
+    dirs: List[str] = []
+    branches: List[str] = []
+    sources: List[str] = []
+
+    # 1. .claude/settings.json
+    claude_data, _ = load_json_file(root / ".claude" / "settings.json")
+    if isinstance(claude_data, dict):
+        deny = (claude_data.get("permissions") or {}).get("deny")
+        if isinstance(deny, list):
+            before = len(filenames) + len(files) + len(dirs)
+            for item in deny:
+                m = re.fullmatch(r"(?:Read|Grep|Glob)\((.+)\)", str(item).strip())
+                if m:
+                    _classify_legacy_pattern(m.group(1), filenames, files, dirs)
+            if len(filenames) + len(files) + len(dirs) > before:
+                sources.append(".claude/settings.json")
+
+    # 2. .cursor/cli.json
+    cursor_cli_data, _ = load_json_file(root / ".cursor" / "cli.json")
+    if isinstance(cursor_cli_data, dict):
+        deny = (cursor_cli_data.get("permissions") or {}).get("deny")
+        if isinstance(deny, list):
+            before = len(filenames) + len(files) + len(dirs)
+            for item in deny:
+                m = re.fullmatch(r"Read\((.+)\)", str(item).strip())
+                if m:
+                    _classify_legacy_pattern(m.group(1), filenames, files, dirs)
+            if len(filenames) + len(files) + len(dirs) > before:
+                sources.append(".cursor/cli.json")
+
+    # 3. .cursorignore
+    cursorignore = root / ".cursorignore"
+    if cursorignore.is_file():
+        before = len(filenames) + len(files) + len(dirs)
+        for line in cursorignore.read_text(encoding="utf-8", errors="replace").splitlines():
+            s = line.strip()
+            if s and not s.startswith("#"):
+                _classify_legacy_pattern(s, filenames, files, dirs)
+        if len(filenames) + len(files) + len(dirs) > before:
+            sources.append(".cursorignore")
+
+    # 4. .codex/config.toml
+    codex_toml = root / ".codex" / "config.toml"
+    if codex_toml.is_file():
+        cdata, cerr = parse_toml(codex_toml.read_text(encoding="utf-8", errors="replace"))
+        if not cerr and isinstance(cdata, dict):
+            perms = cdata.get("permissions")
+            if isinstance(perms, dict):
+                before = len(filenames) + len(files) + len(dirs)
+                for prof_val in perms.values():
+                    if not isinstance(prof_val, dict):
+                        continue
+                    ws = (prof_val.get("filesystem") or {}).get(":workspace_roots")
+                    if isinstance(ws, dict):
+                        for pat, action in ws.items():
+                            if action == "deny":
+                                _classify_legacy_pattern(str(pat), filenames, files, dirs)
+                if len(filenames) + len(files) + len(dirs) > before:
+                    sources.append(".codex/config.toml")
+
+    # 5. .gitignore (only trigger standalone when all 4 default .env* filenames exist to avoid false positives on generic .gitignore templates)
+    gitignore = root / ".gitignore"
+    defaults = catalog["sensitive_defaults"]["filenames"]
+    if gitignore.is_file():
+        gi_lines = [ln.strip() for ln in gitignore.read_text(encoding="utf-8", errors="replace").splitlines()]
+        matched_defaults = [d for d in defaults if d in gi_lines]
+        if sources and matched_defaults:
+            filenames.extend(matched_defaults)
+            sources.append(".gitignore")
+        elif not sources and len(matched_defaults) == len(defaults):
+            filenames.extend(matched_defaults)
+            sources.append(".gitignore")
+
+    if not sources:
+        return {"mode": "none", "policy": None, "legacy_sources": []}
+
+    if "devops" in installed_conventions:
+        dirs.extend(catalog["sensitive_defaults"]["devops_dirs"])
+        branches.extend(catalog["sensitive_defaults"]["devops_branches"])
+
+    synthesized = normalize_policy(
+        {"filenames": filenames, "files": files, "dirs": dirs, "branches": branches}
+    )
+    return {"mode": "legacy", "policy": synthesized, "legacy_sources": sources}
+
+
+def inspect_global_shim(home: Path) -> Dict[str, Any]:
+    guard_dst = home / ".agents" / "hooks" / "sensitive-guard.py"
+    asset_bytes = GUARD_ASSET_PATH.read_bytes()
+    guard_ok = guard_dst.is_file() and guard_dst.read_bytes() == asset_bytes and is_executable(guard_dst)
+
+    targets = [
+        ("claude", home / ".claude" / "settings.json", merge_claude_settings(home / ".claude" / "settings.json", None, "global")),
+        ("codex", home / ".codex" / "hooks.json", merge_codex_hooks(home / ".codex" / "hooks.json", "global")),
+        ("cursor", home / ".cursor" / "hooks.json", merge_cursor_hooks_json(home / ".cursor" / "hooks.json", False, True, "global")),
+        ("antigravity", home / ".gemini" / "config" / "hooks.json", merge_antigravity_hooks(home / ".gemini" / "config" / "hooks.json", "global")),
+    ]
+    details: Dict[str, str] = {"guard_script": "up_to_date" if guard_ok else ("outdated" if guard_dst.is_file() else "missing")}
+    present_count = 1 if guard_dst.is_file() else 0
+    up_to_date_count = 1 if guard_ok else 0
+
+    for name, path, (expected_bytes, err) in targets:
+        if err:
+            details[name] = f"error: {err}"
+            present_count += 1
+        elif not path.is_file():
+            details[name] = "missing"
+        else:
+            raw = path.read_bytes()
+            if expected_bytes is not None and raw == expected_bytes:
+                details[name] = "up_to_date"
+                present_count += 1
+                up_to_date_count += 1
+            elif b"sensitive-guard.py" in raw:
+                details[name] = "outdated"
+                present_count += 1
+            else:
+                details[name] = "missing"
+
+    total = 1 + len(targets)
+    if up_to_date_count == total:
+        status = "up_to_date"
+    elif present_count == 0:
+        status = "missing"
+    elif present_count == total:
+        status = "outdated"
+    else:
+        status = "partial"
+    return {"status": status, "details": details}
+
+
+# ---------------------------------------------------------------------------
+# Skills-lock & project hints
+# ---------------------------------------------------------------------------
+
+
+def load_skills_lock(root: Path) -> Optional[Dict[str, Any]]:
+    p = root / "skills-lock.json"
+    if not p.is_file():
+        return None
+    data, err = load_json_file(p)
+    if err or not isinstance(data, dict):
+        return None
+    return data
+
+
+def compute_convention_hints(root: Path, catalog: Dict[str, Any], lock_data: Optional[Dict[str, Any]]) -> Dict[str, List[str]]:
+    skills_map = lock_data.get("skills") if isinstance(lock_data, dict) and isinstance(lock_data.get("skills"), dict) else {}
+    skill_names = set(skills_map.keys())
+    skill_sources = {
+        str(v.get("source", "")).lower()
+        for v in skills_map.values()
+        if isinstance(v, dict) and v.get("source")
+    }
+
+    hints: Dict[str, List[str]] = {}
+    for conv in catalog["conventions"]:
+        cfg = conv.get("hints")
+        if not isinstance(cfg, dict):
+            continue
+        reasons: List[str] = []
+        for rel in cfg.get("paths", []):
+            if (root / rel).exists():
+                reasons.append(f"path `{rel}` exists")
+        for sk in cfg.get("skills", []):
+            if sk in skill_names:
+                reasons.append(f"skill `{sk}` in skills-lock.json")
+        for pref in cfg.get("skill_prefixes", []):
+            matched = sorted(s for s in skill_names if s.startswith(pref))
+            if matched:
+                reasons.append(f"skills `{matched[0]}...` in skills-lock.json")
+        for src in cfg.get("sources", []):
+            if src.lower() in skill_sources:
+                reasons.append(f"source `{src}` in skills-lock.json")
+        if reasons:
+            hints[conv["id"]] = reasons
+    return hints
+
+
+def list_superpowers_files(bundle_cfg: Dict[str, str]) -> List[Tuple[Path, str]]:
+    src_dir = SKILL_DIR / bundle_cfg["source_dir"]
+    prefix = bundle_cfg["prefix"]
+    target_dir = bundle_cfg["target_dir"]
+    if not src_dir.is_dir():
+        return []
+    out: List[Tuple[Path, str]] = []
+    for p in sorted(src_dir.iterdir()):
+        if p.is_file() and p.name.startswith(prefix):
+            out.append((p, f"{target_dir}/{p.name}"))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# INSPECT command
+# ---------------------------------------------------------------------------
+
+
+def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) -> Dict[str, Any]:
+    claude_local_path = root / "CLAUDE.local.md"
+    installed_convs, custom_sections = parse_claude_local(claude_local_path, catalog)
+
+    # Installed adapters
+    installed_adapters: List[str] = []
+    for aid, acfg in catalog["adapters"].items():
+        if any((root / f["target"]).is_file() for f in acfg["files"]):
+            installed_adapters.append(aid)
+
+    # Installed superpowers bundles
+    installed_sp: List[str] = []
+    for tool, bcfg in catalog["superpowers_bundles"].items():
+        tdir = root / bcfg["target_dir"]
+        if tdir.is_dir() and any(p.name.startswith(bcfg["prefix"]) for p in tdir.iterdir() if p.is_file()):
+            installed_sp.append(tool)
+
+    proto_cfg = catalog["proto_template"]
+    proto_wt_exists = (root / proto_cfg["worktree"]).is_dir()
+    proto_installed = (root / proto_cfg["target"]).is_file()
+
+    sensitive_state = detect_sensitive_state(root, installed_convs, catalog)
+    global_shim = inspect_global_shim(home)
+    lock_data = load_skills_lock(root)
+    tool_dirs = [d for d in TOOL_DIRS if (root / d).is_dir()]
+    worktrees = list_worktrees(root, is_git)
+    conv_hints = compute_convention_hints(root, catalog, lock_data)
+
+    # Compute drift of currently installed assets
+    drift: List[Dict[str, str]] = []
+    if claude_local_path.is_file():
+        expected_cl = assemble_claude_local(installed_convs, catalog, custom_sections)
+        if claude_local_path.read_bytes() != expected_cl:
+            drift.append({"path": "CLAUDE.local.md", "status": "outdated"})
+
+    for aid in installed_adapters:
+        for f in catalog["adapters"][aid]["files"]:
+            dst = root / f["target"]
+            src = SKILL_DIR / f["source"]
+            if not dst.is_file():
+                drift.append({"path": f["target"], "status": "missing"})
+            elif dst.read_bytes() != src.read_bytes() or (f.get("executable") and not is_executable(dst)):
+                drift.append({"path": f["target"], "status": "outdated"})
+        if aid == "cursor_model_policy":
+            ch_path = root / ".cursor" / "hooks.json"
+            merged, err = merge_cursor_hooks_json(
+                ch_path,
+                include_model_policy=True,
+                include_sensitive_guard=(sensitive_state["mode"] in ("policy", "legacy")),
+                scope="project",
+                catalog=catalog,
+            )
+            if err:
+                drift.append({"path": ".cursor/hooks.json", "status": f"error: {err}"})
+            elif merged is not None and (not ch_path.is_file() or ch_path.read_bytes() != merged):
+                drift.append({"path": ".cursor/hooks.json", "status": "outdated"})
+
+    for tool in installed_sp:
+        for src, rel_dst in list_superpowers_files(catalog["superpowers_bundles"][tool]):
+            dst = root / rel_dst
+            if not dst.is_file():
+                drift.append({"path": rel_dst, "status": "missing"})
+            elif dst.read_bytes() != src.read_bytes():
+                drift.append({"path": rel_dst, "status": "outdated"})
+
+    if "design" in installed_convs and proto_wt_exists:
+        dst = root / proto_cfg["target"]
+        src = SKILL_DIR / proto_cfg["source"]
+        if not dst.is_file():
+            drift.append({"path": proto_cfg["target"], "status": "missing"})
+        elif dst.read_bytes() != src.read_bytes():
+            drift.append({"path": proto_cfg["target"], "status": "outdated"})
+
+    if sensitive_state["mode"] == "policy":
+        pol = sensitive_state["policy"]
+        guard_dst = root / ".agents" / "hooks" / "sensitive-guard.py"
+        if not guard_dst.is_file():
+            drift.append({"path": ".agents/hooks/sensitive-guard.py", "status": "missing"})
+        elif guard_dst.read_bytes() != GUARD_ASSET_PATH.read_bytes() or not is_executable(guard_dst):
+            drift.append({"path": ".agents/hooks/sensitive-guard.py", "status": "outdated"})
+
+        # Check Layer 1 & Layer 2 config drift read-only
+        layer_checks = [
+            (".claude/settings.json", root / ".claude" / "settings.json", merge_claude_settings(root / ".claude" / "settings.json", pol, "project")),
+            (".codex/hooks.json", root / ".codex" / "hooks.json", merge_codex_hooks(root / ".codex" / "hooks.json", "project")),
+            (".cursor/cli.json", root / ".cursor" / "cli.json", merge_cursor_cli_json(root / ".cursor" / "cli.json", pol)),
+            (".agents/hooks.json", root / ".agents" / "hooks.json", merge_antigravity_hooks(root / ".agents" / "hooks.json", "project")),
+        ]
+        if "cursor_model_policy" not in installed_adapters:
+            layer_checks.append(
+                (".cursor/hooks.json", root / ".cursor" / "hooks.json", merge_cursor_hooks_json(root / ".cursor" / "hooks.json", False, True, "project", catalog))
+            )
+        codex_toml_p = root / ".codex" / "config.toml"
+        existing_ct = codex_toml_p.read_text(encoding="utf-8") if codex_toml_p.is_file() else None
+        layer_checks.append((".codex/config.toml", codex_toml_p, merge_codex_config_toml(existing_ct, pol)))
+        for disp, dst_p, (exp_bytes, err) in layer_checks:
+            if err:
+                drift.append({"path": disp, "status": f"error: {err}"})
+            elif not dst_p.is_file():
+                drift.append({"path": disp, "status": "missing"})
+            elif exp_bytes is not None and dst_p.read_bytes() != exp_bytes:
+                drift.append({"path": disp, "status": "outdated"})
+        ci_p = root / ".cursorignore"
+        ci_txt = ci_p.read_text(encoding="utf-8") if ci_p.is_file() else None
+        _, ci_added = merge_ignore_file(ci_txt, ignore_entries_from_policy(pol))
+        if not ci_p.is_file() or ci_added:
+            drift.append({"path": ".cursorignore", "status": "missing" if not ci_p.is_file() else "outdated"})
+    elif sensitive_state["mode"] == "legacy":
+        drift.append({"path": ".agents/sensitive-access.json", "status": "legacy_migration_needed"})
+
+    # Check skills-lock sync gaps
+    skills_lock_missing: List[str] = []
+    if lock_data is not None:
+        gi_text = (root / ".gitignore").read_text(encoding="utf-8", errors="replace") if (root / ".gitignore").is_file() else ""
+        gi_lines = gi_text.splitlines()
+        for td in tool_dirs:
+            entry = f"/{td}/skills/"
+            if not _ignore_entry_present(gi_lines, entry) and not _ignore_entry_present(gi_lines, f"/{td}/"):
+                skills_lock_missing.append(f".gitignore missing `{entry}`")
+        if _ignore_entry_present(gi_lines, "/.agents/skills/") or _ignore_entry_present(gi_lines, "/.agents/"):
+            wti_path = root / ".worktreeinclude"
+            wti_text = wti_path.read_text(encoding="utf-8", errors="replace") if wti_path.is_file() else None
+            _, wti_changed = merge_worktreeinclude(wti_text)
+            if wti_changed:
+                skills_lock_missing.append(".worktreeinclude missing `/.agents/skills/` block")
+            if ".cursor" in tool_dirs:
+                _, cw_changed, cw_err = merge_cursor_worktrees_json(root / ".cursor" / "worktrees.json")
+                if cw_changed or cw_err:
+                    skills_lock_missing.append(".cursor/worktrees.json missing skills copy command")
+
+    # Build actionable suggestions for interactive `update`
+    suggestions: List[Dict[str, Any]] = []
+    if drift:
+        suggestions.append(
+            {
+                "kind": "refresh_outdated",
+                "summary": f"{len(drift)} installed item(s) differ from current assets and can be refreshed.",
+                "items": drift,
+            }
+        )
+    for cid, reasons in conv_hints.items():
+        if cid not in installed_convs:
+            suggestions.append(
+                {
+                    "kind": "add_convention",
+                    "id": cid,
+                    "summary": f"Add `{cid}` convention ({'; '.join(reasons)}).",
+                }
+            )
+    if "superpowers" in installed_convs:
+        for tool in ("claude", "codex", "cursor"):
+            if f".{tool}" in tool_dirs and tool not in installed_sp:
+                suggestions.append(
+                    {
+                        "kind": "add_superpowers_bundle",
+                        "tool": tool,
+                        "summary": f"Install Superpowers subagents for `{tool}` (`.{tool}/` exists).",
+                    }
+                )
+    if lock_data is not None and "skillsw" not in installed_adapters:
+        suggestions.append(
+            {
+                "kind": "add_adapter",
+                "id": "skillsw",
+                "summary": "Install `skillsw` (`skills-lock.json` exists in project).",
+            }
+        )
+    if sensitive_state["mode"] == "legacy":
+        suggestions.append(
+            {
+                "kind": "migrate_sensitive",
+                "summary": f"Upgrade legacy sensitive denies ({', '.join(sensitive_state['legacy_sources'])}) to `.agents/sensitive-access.json` + Layer 2 hooks.",
+            }
+        )
+    if sensitive_state["mode"] in ("policy", "legacy") and global_shim["status"] != "up_to_date":
+        suggestions.append(
+            {
+                "kind": "global_shim",
+                "summary": f"Install/refresh user-global `~/` hook shim (currently `{global_shim['status']}`).",
+            }
+        )
+    if sensitive_state["mode"] == "policy" and "devops" in installed_convs:
+        pol = sensitive_state["policy"]
+        missing_dev = []
+        for d in catalog["sensitive_defaults"]["devops_dirs"]:
+            if d not in pol["dirs"]:
+                missing_dev.append(f"dir `{d}`")
+        for b in catalog["sensitive_defaults"]["devops_branches"]:
+            if b not in pol["branches"]:
+                missing_dev.append(f"branch `{b}`")
+        if missing_dev:
+            suggestions.append(
+                {
+                    "kind": "sensitive_devops_targets",
+                    "summary": f"DevOps is installed; consider adding {', '.join(missing_dev)} to sensitive-access policy.",
+                }
+            )
+    if skills_lock_missing:
+        suggestions.append(
+            {
+                "kind": "git_skills_sync",
+                "summary": "Sync Git/worktree skills-lock rules: " + "; ".join(skills_lock_missing),
+            }
+        )
+
+    return {
+        "project_root": str(root),
+        "is_git_repo": is_git,
+        "has_claude_local": claude_local_path.is_file(),
+        "has_claude_md": (root / "CLAUDE.md").is_file(),
+        "has_agents_md": (root / "AGENTS.md").is_file(),
+        "has_skills_lock": lock_data is not None,
+        "proto_worktree_exists": proto_wt_exists,
+        "tool_dirs": tool_dirs,
+        "worktrees": worktrees,
+        "catalog": {
+            "conventions": [
+                {
+                    "id": c["id"],
+                    "name": c["name"],
+                    "group": c["group"],
+                    "required": c["required"],
+                    "summary": c["summary"],
+                }
+                for c in catalog["conventions"]
+            ],
+            "adapters": {k: v["label"] for k, v in catalog["adapters"].items()},
+            "superpowers_bundles": list(catalog["superpowers_bundles"].keys()),
+            "sensitive_defaults": catalog["sensitive_defaults"],
+        },
+        "installed": {
+            "conventions": installed_convs,
+            "custom_h2_sections": [h for h, _ in custom_sections],
+            "adapters": installed_adapters,
+            "superpowers_bundles": installed_sp,
+            "proto_template": proto_installed,
+            "sensitive": sensitive_state,
+            "global_shim": global_shim,
+        },
+        "drift": drift,
+        "hints": {
+            "conventions": conv_hints,
+            "skills_lock_missing": skills_lock_missing,
+        },
+        "suggestions": suggestions,
+    }
+
+
+# ---------------------------------------------------------------------------
+# PLAN & APPLY engine
+# ---------------------------------------------------------------------------
+
+
+def build_plan(
+    root: Path,
+    is_git: bool,
+    home: Path,
+    catalog: Dict[str, Any],
+    cfg: Dict[str, Any],
+    tolerant: bool = False,
+) -> Dict[str, Any]:
+    """Compute exact file operations, conflicts, git ops, and warnings without mutating disk."""
+    errors: List[str] = []
+    skipped_errors: List[Dict[str, str]] = []
+    warnings: List[str] = []
+
+    def record_error(target: str, msg: str) -> None:
+        if tolerant:
+            skipped_errors.append({"path": target, "error": msg})
+        else:
+            errors.append(f"{target}: {msg}")
+
+    valid_conv_ids = {c["id"] for c in catalog["conventions"]}
+    req_convs = list(cfg.get("conventions", ["core"]))
+    for cid in req_convs:
+        if cid not in valid_conv_ids:
+            errors.append(f"Unknown convention id: `{cid}`")
+    conventions = [c["id"] for c in catalog["conventions"] if c["id"] in (set(req_convs) | {"core"})]
+
+    valid_adapters = set(catalog["adapters"].keys())
+    adapters = dedup_preserve(list(cfg.get("adapters", [])))
+    for aid in adapters:
+        if aid not in valid_adapters:
+            errors.append(f"Unknown adapter id: `{aid}`")
+
+    sp_bundles = dedup_preserve(list(cfg.get("superpowers_bundles", [])))
+    if sp_bundles and "superpowers" not in conventions:
+        errors.append("`superpowers_bundles` requires `superpowers` convention to be selected.")
+    for tool in sp_bundles:
+        if tool not in catalog["superpowers_bundles"]:
+            errors.append(f"Unknown superpowers bundle tool: `{tool}`")
+
+    preserve_custom = bool(cfg.get("preserve_custom_sections", False))
+    ensure_root_docs = bool(cfg.get("ensure_root_docs", True))
+
+    # Parse sensitive configuration
+    sens_cfg = cfg.get("sensitive") or {}
+    sens_enabled = bool(sens_cfg.get("enabled", False))
+    global_shim_enabled = bool(sens_cfg.get("global_shim", False)) if sens_enabled else False
+    policy: Optional[Dict[str, Any]] = None
+    worktree_branch_offers: List[Dict[str, str]] = []
+
+    if sens_enabled:
+        s_defaults = catalog["sensitive_defaults"]
+        raw_filenames = sens_cfg.get("filenames")
+        if raw_filenames is None:
+            raw_filenames = list(s_defaults["filenames"])
+        raw_files = list(sens_cfg.get("files") or [])
+        raw_dirs = sens_cfg.get("dirs")
+        if raw_dirs is None:
+            raw_dirs = list(s_defaults["devops_dirs"]) if "devops" in conventions else []
+        raw_branches = sens_cfg.get("branches")
+        if raw_branches is None:
+            raw_branches = list(s_defaults["devops_branches"]) if "devops" in conventions else []
+        try:
+            policy = normalize_policy(
+                {
+                    "filenames": raw_filenames,
+                    "files": raw_files,
+                    "dirs": raw_dirs,
+                    "branches": raw_branches,
+                }
+            )
+        except ValueError as exc:
+            errors.append(str(exc))
+
+    # Worktree branch offers & Git exposure warnings
+    worktrees = list_worktrees(root, is_git)
+    if policy is not None:
+        wt_by_rel = {w["rel_path"]: w["branch"] for w in worktrees if w.get("rel_path")}
+        for d in policy["dirs"]:
+            br = wt_by_rel.get(d)
+            if br and br not in policy["branches"]:
+                worktree_branch_offers.append({"dir": d, "branch": br})
+        warnings.extend(check_protected_git_exposure(root, is_git, policy))
+
+    # File operation registry: (scope, rel_or_abs_key) -> dict
+    # Each op: {path, abs_path, scope, action, content, executable, detail}
+    ops: List[Dict[str, Any]] = []
+    conflicts: List[str] = []
+
+    def plan_static_copy(rel_target: str, src_path: Path, executable: bool = False, always_replace: bool = False) -> None:
+        dst = root / rel_target
+        data = src_path.read_bytes()
+        if not dst.exists():
+            ops.append(
+                {
+                    "path": rel_target,
+                    "abs_path": str(dst),
+                    "scope": "project",
+                    "action": "create",
+                    "content": data,
+                    "executable": executable,
+                    "detail": f"copy from {src_path.relative_to(SKILL_DIR).as_posix()}",
+                }
+            )
+        elif dst.read_bytes() == data and (not executable or is_executable(dst)):
+            ops.append(
+                {
+                    "path": rel_target,
+                    "abs_path": str(dst),
+                    "scope": "project",
+                    "action": "unchanged",
+                    "content": None,
+                    "executable": executable,
+                    "detail": "identical to asset",
+                }
+            )
+        else:
+            action = "update" if always_replace else "conflict"
+            if action == "conflict":
+                conflicts.append(rel_target)
+            ops.append(
+                {
+                    "path": rel_target,
+                    "abs_path": str(dst),
+                    "scope": "project",
+                    "action": action,
+                    "content": data,
+                    "executable": executable,
+                    "detail": "differs from current asset",
+                }
+            )
+
+    def plan_merged_write(display_path: str, dst: Path, scope: str, new_bytes: bytes, detail: str) -> None:
+        if not dst.exists():
+            ops.append(
+                {
+                    "path": display_path,
+                    "abs_path": str(dst),
+                    "scope": scope,
+                    "action": "create",
+                    "content": new_bytes,
+                    "executable": False,
+                    "detail": detail,
+                }
+            )
+        elif dst.read_bytes() == new_bytes:
+            ops.append(
+                {
+                    "path": display_path,
+                    "abs_path": str(dst),
+                    "scope": scope,
+                    "action": "unchanged",
+                    "content": None,
+                    "executable": False,
+                    "detail": "already up to date",
+                }
+            )
+        else:
+            ops.append(
+                {
+                    "path": display_path,
+                    "abs_path": str(dst),
+                    "scope": scope,
+                    "action": "merge",
+                    "content": new_bytes,
+                    "executable": False,
+                    "detail": detail,
+                }
+            )
+
+    # 1. CLAUDE.local.md
+    kept_custom: List[Tuple[str, str]] = []
+    if preserve_custom:
+        _, kept_custom = parse_claude_local(root / "CLAUDE.local.md", catalog)
+    cl_bytes = assemble_claude_local(conventions, catalog, kept_custom)
+    cl_dst = root / "CLAUDE.local.md"
+    if not cl_dst.exists():
+        ops.append(
+            {
+                "path": "CLAUDE.local.md",
+                "abs_path": str(cl_dst),
+                "scope": "project",
+                "action": "create",
+                "content": cl_bytes,
+                "executable": False,
+                "detail": f"assemble {', '.join(conventions)}",
+            }
+        )
+    elif cl_dst.read_bytes() == cl_bytes:
+        ops.append(
+            {
+                "path": "CLAUDE.local.md",
+                "abs_path": str(cl_dst),
+                "scope": "project",
+                "action": "unchanged",
+                "content": None,
+                "executable": False,
+                "detail": "identical to assembled conventions",
+            }
+        )
+    else:
+        ops.append(
+            {
+                "path": "CLAUDE.local.md",
+                "abs_path": str(cl_dst),
+                "scope": "project",
+                "action": "update",
+                "content": cl_bytes,
+                "executable": False,
+                "detail": f"rebuild {', '.join(conventions)}",
+            }
+        )
+
+    # 2. Adapters, subagents, skillsw, proto template
+    for aid in adapters:
+        for f in catalog["adapters"][aid]["files"]:
+            plan_static_copy(f["target"], SKILL_DIR / f["source"], executable=bool(f.get("executable", False)))
+
+    for tool in sp_bundles:
+        for src, rel_dst in list_superpowers_files(catalog["superpowers_bundles"][tool]):
+            plan_static_copy(rel_dst, src, executable=False)
+
+    proto_cfg = catalog["proto_template"]
+    if "design" in conventions and (root / proto_cfg["worktree"]).is_dir():
+        plan_static_copy(proto_cfg["target"], SKILL_DIR / proto_cfg["source"], executable=False)
+
+    # 3. Single-pass .cursor/hooks.json (cursor_model_policy + sensitive_guard)
+    has_cursor_model = "cursor_model_policy" in adapters
+    if has_cursor_model or (sens_enabled and policy is not None):
+        ch_path = root / ".cursor" / "hooks.json"
+        ch_bytes, ch_err = merge_cursor_hooks_json(
+            ch_path,
+            include_model_policy=has_cursor_model,
+            include_sensitive_guard=bool(sens_enabled and policy is not None),
+            scope="project",
+            catalog=catalog,
+        )
+        if ch_err:
+            record_error(".cursor/hooks.json", ch_err)
+        elif ch_bytes is not None:
+            parts = []
+            if has_cursor_model:
+                parts.append("subagentStart")
+            if sens_enabled:
+                parts.append("sensitive-guard")
+            plan_merged_write(".cursor/hooks.json", ch_path, "project", ch_bytes, f"merge {' + '.join(parts)}")
+
+    # 4. Sensitive-access policy, Layer 1 & Layer 2 (project + optional global shim)
+    gitignore_entries: List[str] = []
+    if sens_enabled and policy is not None:
+        # Policy manifest
+        pol_path = root / ".agents" / "sensitive-access.json"
+        plan_merged_write(
+            ".agents/sensitive-access.json",
+            pol_path,
+            "project",
+            format_json(policy),
+            "write sensitive-access policy manifest",
+        )
+        # Project guard script
+        plan_static_copy(".agents/hooks/sensitive-guard.py", GUARD_ASSET_PATH, executable=True)
+
+        # Codex config.toml (Layer 1)
+        codex_toml_path = root / ".codex" / "config.toml"
+        existing_toml = codex_toml_path.read_text(encoding="utf-8") if codex_toml_path.is_file() else None
+        codex_bytes, codex_err = merge_codex_config_toml(existing_toml, policy)
+        if codex_err:
+            record_error(".codex/config.toml", codex_err)
+        elif codex_bytes is not None:
+            plan_merged_write(".codex/config.toml", codex_toml_path, "project", codex_bytes, "merge Codex Layer 1 denies")
+
+        # Claude settings.json (Layer 1 + Layer 2 in single pass)
+        cl_settings = root / ".claude" / "settings.json"
+        cs_bytes, cs_err = merge_claude_settings(cl_settings, policy, "project")
+        if cs_err:
+            record_error(".claude/settings.json", cs_err)
+        elif cs_bytes is not None:
+            plan_merged_write(".claude/settings.json", cl_settings, "project", cs_bytes, "merge Claude Layer 1 denies + Layer 2 hook")
+
+        # Cursor .cursorignore & .cursor/cli.json (Layer 1)
+        ci_path = root / ".cursorignore"
+        ci_existing = ci_path.read_text(encoding="utf-8") if ci_path.is_file() else None
+        ci_bytes, _ = merge_ignore_file(ci_existing, ignore_entries_from_policy(policy))
+        plan_merged_write(".cursorignore", ci_path, "project", ci_bytes, "merge Cursor Layer 1 ignores")
+
+        ccli_path = root / ".cursor" / "cli.json"
+        ccli_bytes, ccli_err = merge_cursor_cli_json(ccli_path, policy)
+        if ccli_err:
+            record_error(".cursor/cli.json", ccli_err)
+        elif ccli_bytes is not None:
+            plan_merged_write(".cursor/cli.json", ccli_path, "project", ccli_bytes, "merge Cursor CLI Layer 1 denies")
+
+        # Codex hooks.json (Layer 2)
+        ch_codex = root / ".codex" / "hooks.json"
+        cc_bytes, cc_err = merge_codex_hooks(ch_codex, "project")
+        if cc_err:
+            record_error(".codex/hooks.json", cc_err)
+        elif cc_bytes is not None:
+            plan_merged_write(".codex/hooks.json", ch_codex, "project", cc_bytes, "merge Codex Layer 2 hook")
+
+        # Antigravity .agents/hooks.json (Layer 2)
+        ag_hooks = root / ".agents" / "hooks.json"
+        ag_bytes, ag_err = merge_antigravity_hooks(ag_hooks, "project")
+        if ag_err:
+            record_error(".agents/hooks.json", ag_err)
+        elif ag_bytes is not None:
+            plan_merged_write(".agents/hooks.json", ag_hooks, "project", ag_bytes, "merge Antigravity Layer 2 hook")
+
+        # Antigravity Layer 1 entries queued for single-pass .gitignore merge
+        gitignore_entries.extend(ignore_entries_from_policy(policy))
+
+        # User-global shim
+        if global_shim_enabled:
+            g_guard = home / ".agents" / "hooks" / "sensitive-guard.py"
+            g_asset = GUARD_ASSET_PATH.read_bytes()
+            if not g_guard.exists():
+                ops.append(
+                    {
+                        "path": "~/.agents/hooks/sensitive-guard.py",
+                        "abs_path": str(g_guard),
+                        "scope": "global",
+                        "action": "create",
+                        "content": g_asset,
+                        "executable": True,
+                        "detail": "install user-global sensitive-guard shim",
+                    }
+                )
+            elif g_guard.read_bytes() == g_asset and is_executable(g_guard):
+                ops.append(
+                    {
+                        "path": "~/.agents/hooks/sensitive-guard.py",
+                        "abs_path": str(g_guard),
+                        "scope": "global",
+                        "action": "unchanged",
+                        "content": None,
+                        "executable": True,
+                        "detail": "identical to asset",
+                    }
+                )
+            else:
+                ops.append(
+                    {
+                        "path": "~/.agents/hooks/sensitive-guard.py",
+                        "abs_path": str(g_guard),
+                        "scope": "global",
+                        "action": "update",
+                        "content": g_asset,
+                        "executable": True,
+                        "detail": "refresh user-global sensitive-guard shim",
+                    }
+                )
+
+            global_merges = [
+                ("~/.claude/settings.json", home / ".claude" / "settings.json", merge_claude_settings(home / ".claude" / "settings.json", None, "global")),
+                ("~/.codex/hooks.json", home / ".codex" / "hooks.json", merge_codex_hooks(home / ".codex" / "hooks.json", "global")),
+                ("~/.cursor/hooks.json", home / ".cursor" / "hooks.json", merge_cursor_hooks_json(home / ".cursor" / "hooks.json", False, True, "global")),
+                ("~/.gemini/config/hooks.json", home / ".gemini" / "config" / "hooks.json", merge_antigravity_hooks(home / ".gemini" / "config" / "hooks.json", "global")),
+            ]
+            for disp, dst_p, (m_bytes, m_err) in global_merges:
+                if m_err:
+                    record_error(disp, m_err)
+                elif m_bytes is not None:
+                    plan_merged_write(disp, dst_p, "global", m_bytes, "merge global --scope global hook shim")
+
+    # 5. Git tracking & skills-lock sync
+    gt_cfg = cfg.get("git_tracking") or {"mode": "default"}
+    gt_mode = gt_cfg.get("mode", "default")
+    planned_project_dirs: Set[str] = {d for d in TOOL_DIRS if (root / d).is_dir()}
+    for op in ops:
+        if op["scope"] == "project":
+            top = op["path"].split("/", 1)[0]
+            if top in TOOL_DIRS:
+                planned_project_dirs.add(top)
+    applicable_dirs = [d for d in TOOL_DIRS if d in planned_project_dirs]
+
+    git_plan: Dict[str, Any] = {
+        "mode": gt_mode,
+        "applicable_dirs": applicable_dirs,
+        "ignore_additions": [],
+        "untrack_paths": [],
+        "dirty_untrack_warnings": [],
+        "track_skills_lock": False,
+        "skills_ignored": False,
+    }
+
+    declined_dirs: List[str] = []
+    if gt_mode == "default":
+        for d in applicable_dirs:
+            gitignore_entries.append(f"/{d}/skills/")
+            declined_dirs.append(f"{d}/skills")
+        if "design" in conventions or "devops" in conventions:
+            gitignore_entries.append("/.worktrees/")
+    elif gt_mode == "custom":
+        per_dir = gt_cfg.get("per_dir") or {}
+        for d in applicable_dirs:
+            choice = per_dir.get(d, "ignore_skills")
+            if choice == "ignore_skills":
+                gitignore_entries.append(f"/{d}/skills/")
+                declined_dirs.append(f"{d}/skills")
+            elif choice == "ignore_all":
+                gitignore_entries.append(f"/{d}/")
+                declined_dirs.append(d)
+            elif choice == "track_all":
+                pass
+            else:
+                errors.append(f"Invalid git_tracking choice `{choice}` for `{d}`")
+        ignore_wt = gt_cfg.get("ignore_worktrees")
+        if ignore_wt is True or (ignore_wt is None and ("design" in conventions or "devops" in conventions)):
+            gitignore_entries.append("/.worktrees/")
+    elif gt_mode != "skip":
+        errors.append(f"Unknown git_tracking mode: `{gt_mode}`")
+
+    # Single-pass .gitignore merge
+    gi_path = root / ".gitignore"
+    gi_existing = gi_path.read_text(encoding="utf-8") if gi_path.is_file() else None
+    if gitignore_entries:
+        gi_bytes, gi_added = merge_ignore_file(gi_existing, gitignore_entries)
+        git_plan["ignore_additions"] = gi_added
+        plan_merged_write(".gitignore", gi_path, "project", gi_bytes, "merge ignore entries")
+        gi_final_lines = gi_bytes.decode("utf-8").splitlines()
+    else:
+        gi_final_lines = (gi_existing or "").splitlines()
+
+    # Check tracked files under declined dirs & unmanaged active changes
+    if is_git and declined_dirs:
+        for rel_d in declined_dirs:
+            rc, ls_out, _ = run_git(root, ["ls-files", "--", rel_d])
+            if rc == 0 and ls_out.strip():
+                git_plan["untrack_paths"].append(rel_d)
+                rc_s, st_out, _ = run_git(root, ["status", "--porcelain", "--", rel_d])
+                if rc_s == 0 and st_out.strip():
+                    git_plan["dirty_untrack_warnings"].append(
+                        f"Declined directory `{rel_d}` has uncommitted tracked edits; inspect before untracking."
+                    )
+
+    # Skills-lock integration when skills-lock.json exists and skills end up ignored
+    skills_ignored = _ignore_entry_present(gi_final_lines, "/.agents/skills/") or _ignore_entry_present(
+        gi_final_lines, "/.agents/"
+    )
+    git_plan["skills_ignored"] = skills_ignored
+    if gt_mode != "skip" and (root / "skills-lock.json").is_file() and skills_ignored:
+        if is_git:
+            rc_sl, sl_out, _ = run_git(root, ["ls-files", "--", "skills-lock.json"])
+            if rc_sl == 0 and not sl_out.strip():
+                git_plan["track_skills_lock"] = True
+        wti_path = root / ".worktreeinclude"
+        wti_existing = wti_path.read_text(encoding="utf-8") if wti_path.is_file() else None
+        wti_bytes, _ = merge_worktreeinclude(wti_existing)
+        plan_merged_write(".worktreeinclude", wti_path, "project", wti_bytes, "sync /.agents/skills/ worktreeinclude block")
+
+        if ".cursor" in applicable_dirs:
+            cw_path = root / ".cursor" / "worktrees.json"
+            cw_bytes, _, cw_err = merge_cursor_worktrees_json(cw_path)
+            if cw_err:
+                record_error(".cursor/worktrees.json", cw_err)
+            elif cw_bytes is not None:
+                plan_merged_write(
+                    ".cursor/worktrees.json",
+                    cw_path,
+                    "project",
+                    cw_bytes,
+                    "sync setup-worktree-unix skills copy command",
+                )
+
+    # 6. Ensure CLAUDE.md and AGENTS.md (leave existing unchanged)
+    if ensure_root_docs:
+        if not (root / "CLAUDE.md").exists():
+            ops.append(
+                {
+                    "path": "CLAUDE.md",
+                    "abs_path": str(root / "CLAUDE.md"),
+                    "scope": "project",
+                    "action": "create",
+                    "content": b"# Project Conventions\n",
+                    "executable": False,
+                    "detail": "bootstrap project conventions doc",
+                }
+            )
+        if not (root / "AGENTS.md").exists():
+            ops.append(
+                {
+                    "path": "AGENTS.md",
+                    "abs_path": str(root / "AGENTS.md"),
+                    "scope": "project",
+                    "action": "create",
+                    "content": b"@CLAUDE.local.md\n@CLAUDE.md\n",
+                    "executable": False,
+                    "detail": "bootstrap AGENTS.md includes",
+                }
+            )
+
+    # 7. Explicit removals (interactive `update` only, confirmed by user)
+    for rel_rm in dedup_preserve(list(cfg.get("remove_paths") or [])):
+        try:
+            clean_rm = normalize_rel_path(rel_rm, "files")
+        except ValueError as exc:
+            errors.append(f"Invalid remove_paths entry `{rel_rm}`: {exc}")
+            continue
+        dst_rm = (root / clean_rm).resolve()
+        try:
+            dst_rm.relative_to(root.resolve())
+        except ValueError:
+            errors.append(f"remove_paths escapes project root: `{rel_rm}`")
+            continue
+        if dst_rm.is_file():
+            ops.append(
+                {
+                    "path": clean_rm,
+                    "abs_path": str(dst_rm),
+                    "scope": "project",
+                    "action": "delete",
+                    "content": None,
+                    "executable": False,
+                    "detail": "remove unselected item",
+                }
+            )
+
+    return {
+        "ok": len(errors) == 0,
+        "project_root": str(root),
+        "conventions": conventions,
+        "kept_custom_h2_sections": [h for h, _ in kept_custom],
+        "adapters": adapters,
+        "superpowers_bundles": sp_bundles,
+        "errors": errors,
+        "skipped_errors": skipped_errors,
+        "warnings": warnings,
+        "worktree_branch_offers": worktree_branch_offers,
+        "conflicts": conflicts,
+        "ops": ops,
+        "git": git_plan,
+        "sensitive": {
+            "enabled": sens_enabled,
+            "policy": policy,
+            "global_shim": global_shim_enabled,
+            "external_settings": (
+                [
+                    "Antigravity desktop/IDE: enable project Strict Mode and project read denial",
+                    "Codex: trust project so `.codex/config.toml` and `.codex/hooks.json` activate in new sessions",
+                ]
+                if sens_enabled
+                else []
+            ),
+        },
+    }
+
+
+def serialize_plan_public(plan: Dict[str, Any]) -> Dict[str, Any]:
+    """Strip raw bytes from plan ops for clean JSON output."""
+    return {
+        k: (
+            [
+                {
+                    "path": op["path"],
+                    "scope": op["scope"],
+                    "action": op["action"],
+                    "executable": op["executable"],
+                    "detail": op["detail"],
+                }
+                for op in v
+            ]
+            if k == "ops"
+            else v
+        )
+        for k, v in plan.items()
+    }
+
+
+# ---------------------------------------------------------------------------
+# Built-in validation & smoke tests (original Step 16)
+# ---------------------------------------------------------------------------
+
+
+def validate_changes(
+    root: Path,
+    is_git: bool,
+    written_ops: Sequence[Dict[str, Any]],
+    policy: Optional[Dict[str, Any]],
+    global_shim_enabled: bool,
+    home: Path,
+) -> Dict[str, Any]:
+    json_checked: List[str] = []
+    toml_checked: List[str] = []
+    guard_checked: List[str] = []
+    failures: List[str] = []
+
+    for op in written_ops:
+        if op["action"] == "delete":
+            continue
+        p = Path(op["abs_path"])
+        if p.suffix == ".json":
+            _, err = load_json_file(p)
+            if err:
+                failures.append(err)
+            else:
+                json_checked.append(op["path"])
+        elif p.suffix == ".toml":
+            _, err = parse_toml(p.read_text(encoding="utf-8"))
+            if err:
+                failures.append(f"Invalid TOML in {op['path']}: {err}")
+            else:
+                toml_checked.append(op["path"])
+
+    guard_paths: List[Tuple[str, Path]] = []
+    proj_guard = root / ".agents" / "hooks" / "sensitive-guard.py"
+    if policy is not None and proj_guard.is_file():
+        guard_paths.append((".agents/hooks/sensitive-guard.py", proj_guard))
+    if global_shim_enabled:
+        glob_guard = home / ".agents" / "hooks" / "sensitive-guard.py"
+        if glob_guard.is_file():
+            guard_paths.append(("~/.agents/hooks/sensitive-guard.py", glob_guard))
+
+    # Compile in memory (equivalent to py_compile without creating __pycache__)
+    for label, gp in guard_paths:
+        try:
+            src = gp.read_text(encoding="utf-8")
+            compile(src, str(gp), "exec")
+            guard_checked.append(label)
+        except Exception as exc:
+            failures.append(f"Syntax check failed for {label}: {exc}")
+
+    # git check-ignore (metadata/pattern matching only; never reads protected files)
+    ignore_results: Dict[str, Any] = {"tested": 0, "unmatched": []}
+    if is_git and policy is not None:
+        probes = list(policy["filenames"]) + list(policy["files"]) + [f"{d}/probe.txt" for d in policy["dirs"]]
+        ignore_results["tested"] = len(probes)
+        for probe in probes:
+            rc, _, _ = run_git(root, ["check-ignore", "--no-index", "-q", "--", probe])
+            if rc != 0:
+                ignore_results["unmatched"].append(probe)
+        if ignore_results["unmatched"]:
+            failures.append(f"git check-ignore did not match: {', '.join(ignore_results['unmatched'])}")
+
+    # Synthetic stdin JSON smoke tests on sensitive-guard.py (never touches real secrets)
+    smoke_results: List[Dict[str, Any]] = []
+    if policy is not None and proj_guard.is_file():
+        deny_payload: Optional[Dict[str, Any]] = None
+        if policy["filenames"]:
+            deny_payload = {"tool_name": "Read", "tool_input": {"file_path": policy["filenames"][0]}, "cwd": str(root)}
+        elif policy["files"]:
+            deny_payload = {"tool_name": "Read", "tool_input": {"file_path": policy["files"][0]}, "cwd": str(root)}
+        elif policy["dirs"]:
+            deny_payload = {"tool_name": "Read", "tool_input": {"file_path": f"{policy['dirs'][0]}/probe.txt"}, "cwd": str(root)}
+        elif policy["branches"]:
+            deny_payload = {
+                "tool_name": "Bash",
+                "tool_input": {"command": f"git show {policy['branches'][0]}:README.md"},
+                "cwd": str(root),
+            }
+
+        allow_payload = {"tool_name": "Read", "tool_input": {"file_path": "README.md"}, "cwd": str(root)}
+        agents_expect = {
+            "claude": (0, lambda out: (out.get("hookSpecificOutput") or {}).get("permissionDecision") == "deny"),
+            "codex": (2, lambda out: (out.get("hookSpecificOutput") or {}).get("permissionDecision") == "deny"),
+            "cursor": (2, lambda out: out.get("permission") == "deny"),
+            "antigravity": (0, lambda out: out.get("decision") == "deny"),
+        }
+
+        def run_guard(guard_file: Path, agent: str, payload: Dict[str, Any]) -> Tuple[int, str]:
+            proc = subprocess.run(
+                [sys.executable, "-B", str(guard_file), "--agent", agent],
+                input=json.dumps(payload),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            return proc.returncode, proc.stdout.strip()
+
+        # Allow smoke check (claude)
+        rc_a, out_a = run_guard(proj_guard, "claude", allow_payload)
+        allow_ok = rc_a == 0 and ("deny" not in out_a)
+        smoke_results.append({"case": "allow:claude", "passed": allow_ok})
+        if not allow_ok:
+            failures.append(f"sensitive-guard allow smoke test failed (rc={rc_a}, out={out_a})")
+
+        # Deny smoke checks across all 4 agents
+        if deny_payload is not None:
+            for agent, (exp_rc, pred) in agents_expect.items():
+                payload_for_agent = deny_payload
+                if agent == "antigravity":
+                    payload_for_agent = {
+                        "toolCall": {"name": deny_payload["tool_name"], "args": deny_payload["tool_input"]},
+                        "cwd": str(root),
+                    }
+                rc_d, out_d = run_guard(proj_guard, agent, payload_for_agent)
+                try:
+                    parsed = json.loads(out_d) if out_d else {}
+                except ValueError:
+                    parsed = {}
+                passed = rc_d == exp_rc and pred(parsed)
+                smoke_results.append({"case": f"deny:{agent}", "passed": passed})
+                if not passed:
+                    failures.append(f"sensitive-guard deny smoke test failed for {agent} (rc={rc_d}, out={out_d})")
+
+    return {
+        "ok": len(failures) == 0,
+        "json_checked": json_checked,
+        "toml_checked": toml_checked,
+        "guard_syntax_checked": guard_checked,
+        "git_check_ignore": ignore_results,
+        "smoke_tests": smoke_results,
+        "failures": failures,
+    }
+
+
+def execute_plan(
+    root: Path,
+    is_git: bool,
+    home: Path,
+    plan: Dict[str, Any],
+    overwrite: bool = False,
+    overwrite_paths: Optional[Set[str]] = None,
+) -> Dict[str, Any]:
+    if not plan["ok"]:
+        return {"ok": False, "errors": plan["errors"], "conflicts": plan["conflicts"]}
+
+    allowed_overwrites = overwrite_paths or set()
+    unresolved = [c for c in plan["conflicts"] if not overwrite and c not in allowed_overwrites]
+    if unresolved:
+        return {
+            "ok": False,
+            "errors": ["Existing files differ from assets; confirm conflicts and re-run with --overwrite or --overwrite-paths."],
+            "conflicts": unresolved,
+        }
+
+    written: List[Dict[str, Any]] = []
+    unchanged: List[str] = []
+    deleted: List[str] = []
+
+    for op in plan["ops"]:
+        action = op["action"]
+        if action == "unchanged":
+            unchanged.append(op["path"])
+            continue
+        dst = Path(op["abs_path"])
+        if action == "delete":
+            if dst.is_file():
+                dst.unlink()
+                deleted.append(op["path"])
+            continue
+        write_bytes(dst, op["content"], executable=bool(op["executable"]))
+        written.append(op)
+
+    git_applied: Dict[str, Any] = {"untracked": [], "staged_skills_lock": False}
+    if is_git:
+        for rel_d in plan["git"]["untrack_paths"]:
+            rc, _, err = run_git(root, ["rm", "-r", "--cached", "--", rel_d])
+            if rc == 0:
+                git_applied["untracked"].append(rel_d)
+            else:
+                plan["warnings"].append(f"Failed to untrack `{rel_d}`: {err.strip()}")
+        if plan["git"]["track_skills_lock"]:
+            rc, _, err = run_git(root, ["add", "--", "skills-lock.json"])
+            if rc == 0:
+                git_applied["staged_skills_lock"] = True
+            else:
+                plan["warnings"].append(f"Failed to stage `skills-lock.json`: {err.strip()}")
+
+    sens = plan["sensitive"]
+    validation = validate_changes(
+        root=root,
+        is_git=is_git,
+        written_ops=written,
+        policy=sens["policy"] if sens["enabled"] else None,
+        global_shim_enabled=sens["global_shim"],
+        home=home,
+    )
+
+    return {
+        "ok": validation["ok"],
+        "project_root": str(root),
+        "written": [{"path": op["path"], "scope": op["scope"], "action": op["action"]} for op in written],
+        "unchanged": unchanged,
+        "deleted": deleted,
+        "skipped_errors": plan["skipped_errors"],
+        "kept_custom_h2_sections": plan["kept_custom_h2_sections"],
+        "git_applied": git_applied,
+        "skills_ignored": plan["git"]["skills_ignored"],
+        "sensitive": sens,
+        "validation": validation,
+        "warnings": plan["warnings"],
+        "limitations": SENSITIVE_LIMITATIONS if sens["enabled"] else [],
+    }
+
+
+# ---------------------------------------------------------------------------
+# AUTO-UPDATE command (non-interactive silent refresh)
+# ---------------------------------------------------------------------------
+
+
+def do_auto_update(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) -> Dict[str, Any]:
+    if not (root / "CLAUDE.local.md").is_file():
+        return {
+            "ok": False,
+            "errors": ["`CLAUDE.local.md` is missing. Run `/setup-rules` to initialize this project first."],
+        }
+
+    state = do_inspect(root, is_git, home, catalog)
+    inst = state["installed"]
+    sens = inst["sensitive"]
+
+    sens_cfg: Dict[str, Any] = {"enabled": False}
+    migrated_legacy = False
+    skipped_pre: List[Dict[str, str]] = []
+
+    if sens["mode"] == "policy":
+        pol = sens["policy"]
+        sens_cfg = {
+            "enabled": True,
+            "filenames": pol["filenames"],
+            "files": pol["files"],
+            "dirs": pol["dirs"],
+            "branches": pol["branches"],
+            "global_shim": True,
+        }
+    elif sens["mode"] == "legacy":
+        pol = sens["policy"]
+        migrated_legacy = True
+        sens_cfg = {
+            "enabled": True,
+            "filenames": pol["filenames"],
+            "files": pol["files"],
+            "dirs": pol["dirs"],
+            "branches": pol["branches"],
+            "global_shim": True,
+        }
+    elif sens["mode"] == "policy_error":
+        skipped_pre.append({"path": ".agents/sensitive-access.json", "error": sens["error"]})
+
+    cfg = {
+        "conventions": inst["conventions"] or ["core"],
+        "preserve_custom_sections": True,
+        "adapters": inst["adapters"],
+        "superpowers_bundles": inst["superpowers_bundles"] if "superpowers" in inst["conventions"] else [],
+        "sensitive": sens_cfg,
+        "git_tracking": {"mode": "skip"},
+        "ensure_root_docs": False,
+    }
+
+    plan = build_plan(root, is_git, home, catalog, cfg, tolerant=True)
+    plan["skipped_errors"] = skipped_pre + plan["skipped_errors"]
+    report = execute_plan(root, is_git, home, plan, overwrite=True)
+    report["migrated_legacy_sensitive"] = migrated_legacy
+    return report
+
+
+# ---------------------------------------------------------------------------
+# CLI entrypoint
+# ---------------------------------------------------------------------------
+
+
+def read_config_arg(args: argparse.Namespace) -> Dict[str, Any]:
+    if args.config_stdin:
+        raw = sys.stdin.read()
+    elif args.config:
+        raw = Path(args.config).read_text(encoding="utf-8")
+    else:
+        raise ValueError("Provide either --config <file> or --config-stdin")
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError("Config payload must be a JSON object")
+    return data
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Deterministic helper for setup-rules skill")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    for name in ("inspect", "plan", "apply", "auto-update"):
+        sp = sub.add_parser(name)
+        sp.add_argument("--root", default=None, help="Project root path (default: git root or cwd)")
+        sp.add_argument("--home", default=None, help="Override home dir for user-global shim (default: ~)")
+        if name in ("plan", "apply"):
+            sp.add_argument("--config", default=None, help="Path to JSON config file")
+            sp.add_argument("--config-stdin", action="store_true", help="Read JSON config from stdin")
+        if name == "apply":
+            sp.add_argument("--overwrite", action="store_true", help="Allow overwriting differing existing files")
+            sp.add_argument("--overwrite-paths", default="", help="Comma-separated paths approved for overwrite")
+
+    args = parser.parse_args()
+    catalog = load_catalog()
+    root, is_git = resolve_project_root(args.root)
+    home = resolve_home(args.home)
+
+    if args.cmd == "inspect":
+        result = do_inspect(root, is_git, home, catalog)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return
+
+    if args.cmd == "auto-update":
+        result = do_auto_update(root, is_git, home, catalog)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        sys.exit(0 if result.get("ok") else 1)
+
+    try:
+        cfg = read_config_arg(args)
+    except Exception as exc:
+        print(json.dumps({"ok": False, "errors": [str(exc)]}, indent=2, ensure_ascii=False))
+        sys.exit(1)
+
+    plan = build_plan(root, is_git, home, catalog, cfg, tolerant=False)
+
+    if args.cmd == "plan":
+        pub = serialize_plan_public(plan)
+        print(json.dumps(pub, indent=2, ensure_ascii=False))
+        sys.exit(0 if pub.get("ok") else 1)
+
+    if args.cmd == "apply":
+        ow_paths = {p.strip() for p in args.overwrite_paths.split(",") if p.strip()}
+        result = execute_plan(root, is_git, home, plan, overwrite=args.overwrite, overwrite_paths=ow_paths)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        sys.exit(0 if result.get("ok") else 1)
+
+
+if __name__ == "__main__":
+    main()
