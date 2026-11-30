@@ -1,20 +1,20 @@
 ---
-title: 一次性进程必须声明 restart:"no" 并被 depends_on 条件消费
+title: "Set restart: \"no\" on one-shot processes and gate dependents on process_completed_successfully"
 impact: HIGH
-impactDescription: 默认重启策略会让构建类进程无限循环执行
+impactDescription: Default restart policy loops build and migration steps forever after exiting 0
 tags: proc, process-compose, lifecycle
 ---
 
-## 一次性进程必须声明 restart:"no" 并被 depends_on 条件消费
+## Set `restart: "no"` on one-shot processes and gate dependents on `process_completed_successfully`
 
-process-compose 里既有长驻服务，也有"跑完就该结束"的前置进程（编译公共模块、跑迁移、环境自检）。后者若沿用默认重启策略，成功退出会被判为异常终止而重新拉起——形成无限构建循环，CPU 打满而看起来"还在启动中"。
+`process-compose.yml` mixes long-running services with one-shot prerequisites (compiling shared modules, migrations, env checks). Default restart treats clean exit as crash and loops one-shot tasks forever, pegging CPU while looking "still starting".
 
 ```yaml
 processes:
   build-common:
     command: "./mvnw -pl common install"
     availability:
-      restart: "no"        # 一次性进程，成功退出后不再拉起
+      restart: "no"        # one-shot task: do not restart after clean exit
 
   app:
     command: "./mvnw -pl app spring-boot:run"
@@ -22,9 +22,9 @@ processes:
       build-common:
         condition: process_completed_successfully
     availability:
-      restart: on_failure  # 长驻服务，崩溃时重拉
+      restart: on_failure  # long-running service: restart on crash only
 ```
 
-`condition` 要选对：`process_completed_successfully` 才会等它**成功**结束；`process_started` 只等它开始，前置构建还没跑完服务就起来了，等于没配依赖。
+Use `process_completed_successfully` (waits for exit 0); `process_started` releases dependents at spawn before build completes.
 
-长驻服务用 `on_failure` 而非 `always`——`always` 会在你主动停掉某个进程时又把它拉起来，调试时很碍事。
+Use `on_failure` over `always` for long-running services — `always` restarts processes stopped intentionally during debugging.

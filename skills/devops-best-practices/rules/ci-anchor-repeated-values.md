@@ -7,13 +7,13 @@ tags: ci, drone, yaml, anchors, dry
 
 ## Centralize repeated values in top-level global-variables YAML anchors
 
-Repeating registry host, tag strategy, Dockerfile path, or mirror `build_args` across steps causes silent partial edits—missed steps still succeed while pushing to stale registries or unreachable mirrors.
+Repeating registry host, tag strategy, Dockerfile path, or mirror `build_args` across steps causes silent partial edits — missed steps succeed while pushing to stale registries or unreachable mirrors.
 
-Declare all YAML anchors under one top-level `global-variables:` mapping right after `platform:`, with brief purpose comments. Use `global-variables:` instead of top-level `x-*` keys or anchors scattered inside `steps:`.
+Declare all YAML anchors under one top-level `global-variables:` mapping right after `platform:`, with brief purpose comments. Use `global-variables:` over top-level `x-*` keys or anchors inside `steps:`.
 
 **Centralize values changing together:**
 
-- Registry and image repos: `DOCKER_REGISTRY`, `REPO_<SERVICE>`
+- Registry & image repos: `DOCKER_REGISTRY`, `REPO_<SERVICE>`
 - Shared Dockerfile paths: `DOCKERFILE_<ROLE>`
 - Tag strategy: `DOCKER_TAG` (`${DRONE_TAG:-latest}`)
 - Mirror `build_args`: `BASE_REGISTRY_ARG` + consumed language mirrors (`NPM_REGISTRY_ARG`, Maven); add OS mirror (`ALPINE_MIRROR_ARG`) only if Dockerfile installs OS packages from verified internal mirror — omit empty `${ALPINE_MIRROR:-}` (air-gapped CI hits public `dl-cdn.alpinelinux.org` and times out)

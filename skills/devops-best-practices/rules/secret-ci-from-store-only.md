@@ -1,15 +1,15 @@
 ---
-title: CI 里的凭据只能从 secret store 取，不写进 YAML
+title: Read CI credentials only from the secret store, never inline in YAML
 impact: CRITICAL
-impactDescription: 流水线配置通常入库且日志公开，明文凭据等同公开
+impactDescription: Pipeline files are committed to Git and logs are team-visible; plaintext credentials leak immediately
 tags: secret, ci, credentials
 ---
 
-## CI 里的凭据只能从 secret store 取，不写进 YAML
+## Read CI credentials only from the secret store, never inline in YAML
 
-CI 配置文件（`.drone.yml` / `.gitlab-ci.yml` / workflow）是入库的，而且构建日志往往对整个团队可见。凭据写进去就是双重泄漏。
+CI configs (`.drone.yml`, `.gitlab-ci.yml`, workflows) live in Git and build logs are team-visible; inline credentials leak twice.
 
-各家的取法不同但形态一致——声明引用，不写值：
+Declare secret references only, never literal values:
 
 ```yaml
 # Drone
@@ -19,10 +19,10 @@ username:
 # GitHub Actions
 password: ${{ secrets.REGISTRY_PASSWORD }}
 
-# GitLab CI —— 在项目 CI/CD Variables 中定义，YAML 里只用变量名
+# GitLab CI — define in project CI/CD Variables; reference variable name only in YAML
 ```
 
-**注意插件与原生命令的差异**：许多 CI 插件支持 `settings.<key>.from_secret`，但你自己写的 `commands:` 步骤不走插件的 secret 解析。这时必须先经 `environment` 注入成环境变量，再在命令里引用：
+**Plugin vs. raw command steps:** Plugins resolve `settings.<key>.from_secret`, whereas custom `commands:` steps bypass plugin resolution. Inject via `environment` first, then reference env var in shell:
 
 ```yaml
 - name: deploy-sdk
@@ -34,4 +34,4 @@ password: ${{ secrets.REGISTRY_PASSWORD }}
     - mvn deploy -Dnexus.password=$NEXUS_PASSWORD
 ```
 
-命令里引用环境变量而非直接内插密文，可避免它出现在 `set -x` 的回显中。
+Referencing env var keeps secret out of `set -x` echo.

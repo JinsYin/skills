@@ -45,6 +45,8 @@
 
 ### Changed
 
+- **devops-best-practices 改用英文并精简**：`SKILL.md`、`rules/_sections.md`、34 条 `rules/*.md`、3 份 playbook（`references/`）与 `scripts/{build.sh,k8s-parity.py}` 全部改写为精简英文并重新生成 `AGENTS.md`；`SKILL.md` 更新触发描述并补充 7 项 `Silent failures` 核对清单与完成标准；保留 `.drone.yml` 中文注释规范与骨架示例，去重 `deploy-ingress-nginx`、将遗留的 `dap`/`DAP_CRYPTO_SM4_KEY` 示例泛化为 `app`/`APP_CRYPTO_SM4_KEY`，并修复 `scripts/build.sh` 误降级围栏代码块内 `##` 标题。
+
 - **doc-writing-best-practices 重构为单文件 `doc-style`**：将多文件结构（`rules/`、`scripts/build.sh`、`AGENTS.md`）收拢为单文件 `skills/doc-style/SKILL.md` 并更名为 `doc-style`；合并 `cjk-latin-spacing` 与 `cjk-number-spacing` 为 `CJK spacing`（9 条规则精简为 8 条，保留全部中文示例），移除 `Code-fence language tags` 常见语言清单，统一参考链接阈值为 `> 5 links`，补充 `CI/CD`、`HTTP/2`、`read/write` 固定技术斜杠例外，收窄 `description` 触发并增加英文文档、agent 文档与单行 commit 排除项；同步更新 `README.md` 与 `skills/write-fspec/SKILL.md` 引用并移除旧目录 `skills/doc-writing-best-practices/`。
 
 - **setup-rules 统一双层敏感访问控制（文件、Worktree 与受保护分支）**：新增零依赖 Python 共享守卫脚本 `assets/hooks/sensitive-guard.py` 并重构 `references/sensitive-file-access.md` 与 `SKILL.md`；以 `.agents/sensitive-access.json`（`filenames` / `files` / `dirs` / `branches`）作为唯一策略源，保留 `.env` / `.env.dev` / `.env.test` / `.env.prod` 显式文件名默认集，选中 `DevOps` 约定时同步预选 `.worktrees/deploy` 与 `deploy` 分支并在 `.gitignore` 增加 `/.worktrees/`；Layer 1 区分裸文件名、相对文件与递归目录精确编译至 Codex、Claude Code（补齐 `Grep`/`Glob`）、Cursor 与 Antigravity（移除全局 `~/.gemini/antigravity-cli/settings.json` 写入）；Layer 2 挂接 4 端项目级 `PreToolUse` / `before*` Hook 及可选 `~/` 用户全局 Shim（借 `git-common-dir` 跨 worktree 溯源并自动去重），实现误入 `.worktrees/deploy` 启动 Agent 零例外熔断、平衡模式 Git 分支读/切与 `.git` 底层读取拦截，以及 `setup-rules update` 对已有敏感配置老项目的全量自动迁移与刷新。

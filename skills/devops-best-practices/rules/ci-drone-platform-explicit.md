@@ -7,7 +7,7 @@ tags: ci, drone, platform, arch, arm64
 
 ## Declare top-level platform explicitly in .drone.yml
 
-Omitting `platform` defaults Drone to `linux/amd64`. On ARM64 runners, builds stall unscheduled or emit wrong-arch images that pass CI and crash on Kubernetes startup with `exec format error`.
+Omitting `platform` defaults Drone to `linux/amd64`. On ARM64 runners, builds stall unscheduled or emit wrong-arch images passing CI and crashing on K8s startup with `exec format error`.
 
 Declare top-level `platform` right after `name: default`. Team default: `linux/arm64`; override `arch` only per `deploy/README.md`.
 

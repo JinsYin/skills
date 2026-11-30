@@ -10,7 +10,7 @@ tags: ci, drone, comments, maintainability
 `.drone.yml` hides conditional triggers (`push`/`tag`/`promote`), shared-Dockerfile `build_args`, and out-of-band Drone secrets. Add concise Chinese comments in two places:
 
 1. **File header**: title (`<Project> CI Pipeline（Drone CI + kaniko）`), purpose, per-step overview, trigger summary.
-2. **Before each step**: 1–4 lines covering role, parallelism/`depends_on`, trigger scope (`promote`/tag-only), required Drone secret names, and caveats (`MODULE=` arg, Maven `-s`, etc.).
+2. **Before each step**: 1–4 lines covering role, parallelism/`depends_on`, trigger scope (`promote`/tag-only), required Drone secret names, caveats (`MODULE=` arg, Maven `-s`, etc.).
 
 ```yaml
 # <Project> CI Pipeline（Drone CI + kaniko）

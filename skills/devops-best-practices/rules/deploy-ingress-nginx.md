@@ -7,15 +7,15 @@ tags: deploy, k8s, ingress, nginx, cce, kustomize, helm
 
 ## Standardize Kubernetes Ingress on networking.k8s.io/v1 with Nginx ingressClassName
 
-Write Kubernetes Ingress manifests with `networking.k8s.io/v1` and `spec.ingressClassName: nginx` (HuaweiCloud CCE reference: https://support.huaweicloud.com/usermanual-cce/cce_10_0364.html). Omitting `spec.ingressClassName` or using legacy `kubernetes.io/ingress.class` annotation fails on newer clusters or lets CCE provision default ELB Ingress instead of Nginx, leaving routes unreachable even after `kubectl apply` succeeds.
+Omitting `spec.ingressClassName` or using deprecated `kubernetes.io/ingress.class` annotation fails on newer clusters or lets HuaweiCloud CCE provision default ELB Ingress instead of Nginx, leaving routes unreachable after `kubectl apply` succeeds.
 
 **Required fields and defaults:**
 
 - **Header comment** — put `# HuaweiCloud CCE: https://support.huaweicloud.com/usermanual-cce/cce_10_0364.html` at top of every generated `ingress.yaml`.
-- **API and class** — `apiVersion: networking.k8s.io/v1`, `kind: Ingress`, `spec.ingressClassName: nginx` (team default; override only per `deploy/README.md`). Replace legacy `kubernetes.io/ingress.class` annotation with `spec.ingressClassName`.
+- **API and class** — `apiVersion: networking.k8s.io/v1`, `kind: Ingress`, `spec.ingressClassName: nginx` (team default; override only per `deploy/README.md`).
 - **HTTP-only default** — omit `spec.tls` (TLS terminates upstream or stays internal); add `spec.tls` only when `deploy/README.md` requires in-cluster TLS.
-- **Rules and backend** — set explicit `host`, `<path>`, `pathType: Prefix` (or `Exact` when needed), and numeric `backend.service.port.number` matching target Service `port`.
-- **Kustomize and Helm dual-track** — omit env `metadata.namespace` in `k8s/base/ingress.yaml` (`overlays/<env>/kustomization.yaml` injects `namespace:`) and patch per-env `host` in overlays (`deploy-base-overlay-diff-only`); render `metadata.namespace` and `spec.rules` from `values-<env>.yaml` in Helm (`deploy-kustomize-helm-parity`).
+- **Rules and backend** — explicit `host`, `<path>`, `pathType: Prefix` (or `Exact` when needed), numeric `backend.service.port.number` matching target Service `port`.
+- **Kustomize and Helm dual-track** — omit env `metadata.namespace` in `k8s/base/ingress.yaml` (`overlays/<env>/kustomization.yaml` injects `namespace:`), patch per-env `host` in overlays (`deploy-base-overlay-diff-only`); render `metadata.namespace` and `spec.rules` from `values-<env>.yaml` in Helm (`deploy-kustomize-helm-parity`).
 
 **Wrong** — legacy annotation, unrequested `spec.tls`, hardcoded env namespace in Kustomize base:
 
@@ -68,4 +68,4 @@ spec:
                   number: <service_port>
 ```
 
-Kustomize base, overlay patch, and Helm template skeletons: see `references/delivery.md`.
+Kustomize base, overlay patch, Helm template skeletons: `references/delivery.md`.

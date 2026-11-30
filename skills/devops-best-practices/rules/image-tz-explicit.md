@@ -1,23 +1,23 @@
 ---
-title: 显式声明时区，优先内置 tzdata 镜像实现零 OS 下包
+title: Set timezone explicitly using built-in tzdata images with zero OS package downloads
 impact: HIGH
-impactDescription: 容器默认 UTC 导致时间偏移；无公网 CI 中盲跑 apk 装 tzdata 会超时失败
+impactDescription: Default UTC causes timestamp and schedule drift; blind apk installs time out in air-gapped CI
 tags: image, dockerfile, timezone, offline-ci
 ---
 
-## 显式声明时区，优先内置 tzdata 镜像实现零 OS 下包
+## Set timezone explicitly using built-in tzdata images with zero OS package downloads
 
-容器默认时区是 UTC，与宿主机无关。不显式声明，日志时间戳、定时任务触发点、以及任何依赖"当天"边界的业务逻辑都会偏移。
+Containers default to UTC regardless of host timezone, shifting log timestamps, cron schedules, and day-boundary logic.
 
-**优先零 OS 下包**：内网 CI 通常无法访问公网 `dl-cdn.alpinelinux.org`。选用已内置 `tzdata` 的基础镜像（glibc slim 系如 `node:24-bookworm-slim`、`eclipse-temurin`，或已预装 `tzdata` 的 `nginx:1.27-alpine`），设 `ENV TZ=Asia/Shanghai`，构建期断言时区文件存在并链接 `/etc/localtime`，彻底避免构建期 `apk`/`apt` 下包。
+**Prefer zero OS downloads:** Air-gapped CI rarely reaches public `dl-cdn.alpinelinux.org`. Pick base image with built-in `tzdata` (glibc slim like `node:24-bookworm-slim` or `eclipse-temurin`, or pre-baked `nginx:1.27-alpine`), set `ENV TZ=Asia/Shanghai`, assert zoneinfo file exists, link `/etc/localtime` — zero build-time `apk`/`apt` downloads.
 
 ```dockerfile
-# 推荐（内置 tzdata 的 glibc slim 或预装 tzdata 的 alpine，构建期零联网下包）
+# Preferred (glibc slim or tzdata-preinstalled alpine; zero build-time OS downloads)
 ENV TZ=Asia/Shanghai
 RUN [ -f /usr/share/zoneinfo/Asia/Shanghai ] \
  && ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime
 ```
 
-仅当基础镜像确实缺 `/usr/share/zoneinfo/Asia/Shanghai` **且**确认 CI 可达公网或有内网 OS 镜像源时，才换源后执行 `apk add --no-cache tzdata`。无内网 OS 源时，不要留空 `ALPINE_MIRROR` 回退公网（触发每源 60 秒超时或 `TLS: unspecified error`），也不要对已预装 `tzdata` 的镜像重复执行 `apk add`。
+Run `apk add --no-cache tzdata` (via mirror) only when base lacks `/usr/share/zoneinfo/Asia/Shanghai` **and** CI reaches public internet or verified internal OS mirror. Without internal OS mirror, never pass empty `ALPINE_MIRROR` falling back to public repos (60s timeouts or `TLS: unspecified error`), never re-run `apk add` on pre-baked images.
 
-**JVM 应用要额外注意**：JVM 读 `TZ` 决定默认时区，但一旦通过 `JAVA_OPTS` 传了 `-Duser.timezone`，后者优先。两处都设时必须一致，否则容器时区与 JVM 时区不同——日志（容器时区）和业务时间（JVM 时区）会对不上，这种不一致极难排查。
+**JVM note:** JVM reads `TZ`, but `-Duser.timezone` in `JAVA_OPTS` wins. Keep both identical when set, or container logs and business timestamps silently diverge.

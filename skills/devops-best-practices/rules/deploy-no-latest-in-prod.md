@@ -1,22 +1,20 @@
 ---
-title: 生产环境不用 latest，镜像 tag 必须确定
+title: Pin deterministic image tags in production; never use latest
 impact: HIGH
-impactDescription: latest 使"当前跑的是哪个版本"不可知，回滚也无从指定目标
+impactDescription: latest makes the running version unknowable and breaks rollback targeting
 tags: deploy, k8s, image-tag, release
 ---
 
-## 生产环境不用 latest，镜像 tag 必须确定
+## Pin deterministic image tags in production; never use latest
 
-`latest` 让部署结果依赖"拉取那一刻仓库里是什么"。同一份清单在两个时间点 apply 会得到不同的镜像，而清单本身没有任何差异——事故复盘时无法回答"当时跑的是哪个提交"。
+`latest` depends on whatever sits in registry at pull time. Applying same manifest twice pulls different images with zero Git diff — postmortems cannot identify running commit, and `kubectl rollout undo` reverts manifest while pulling same `latest` image.
 
-回滚更直接受害：`kubectl rollout undo` 回退的是清单版本，若前后清单都写着 `latest`，回退后拉到的仍是同一个镜像。
-
-| 环境 | tag | 理由 |
+| Environment | Tag | Reason |
 |---|---|---|
-| 本地 / 开发 | `latest` 可接受 | 追最新，且随时可重建 |
-| 测试 / 预发 | `latest` 可接受 | 持续集成的目标就是最新 |
-| **生产** | **必须确定版本号** | 可追溯、可回滚 |
+| Local / dev | `latest` OK | Tracks head; cheap rebuild |
+| Test / staging | `latest` OK | CI targets newest build |
+| **Production** | **Deterministic version required** | Traceable, rollback-safe |
 
-生产用确定 tag 时，`imagePullPolicy` 应为 `IfNotPresent`（tag 不可变，无需每次拉取）；用 `latest` 的环境则必须 `Always`，否则节点上的旧缓存会让"最新"名不副实。
+Pair deterministic prod tags with `imagePullPolicy: IfNotPresent` (immutable tags skip redundant pulls). Set `imagePullPolicy: Always` on `latest` envs so stale node caches never serve old builds.
 
-tag 的取值应与 CI 的 tag 策略同源（见 `ci-tag-strategy-single-source`），不要人工在清单里另起一套。
+Derive manifest tags from CI tag strategy (`ci-tag-strategy-single-source`), never separate manual convention.

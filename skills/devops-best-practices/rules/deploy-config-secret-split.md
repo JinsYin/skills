@@ -1,26 +1,26 @@
 ---
-title: 非敏感配置进 ConfigMap，敏感值进 Secret，用 envFrom 整体注入
+title: Split non-sensitive config into ConfigMap and secrets into Secret, injected via envFrom
 impact: CRITICAL
-impactDescription: 敏感值混进 ConfigMap 后会出现在 kubectl describe 与清单仓库里
+impactDescription: Sensitive values placed in ConfigMaps appear in plaintext in kubectl describe and manifest repos
 tags: deploy, k8s, config, secret
 ---
 
-## 非敏感配置进 ConfigMap，敏感值进 Secret，用 envFrom 整体注入
+## Split non-sensitive config into ConfigMap and secrets into Secret, injected via envFrom
 
-ConfigMap 的内容以明文出现在 `kubectl describe`、事件日志和清单仓库中。密码、密钥、token 一旦写进去，等于公开——`kubectl get configmap -o yaml` 是很多人默认有的权限。
+ConfigMap values appear plaintext in `kubectl describe`, events, and Git repos where broad read (`kubectl get configmap -o yaml`) is common.
 
-判据不是"看起来重不重要"，而是**泄漏后是否需要轮换**：需要轮换的，就是 Secret。
+Rule: **any value needing rotation on leak goes in `Secret`**.
 
-**正确：**
+**Right:**
 
 ```yaml
 envFrom:
   - configMapRef:
-      name: app-config      # 端点、超时、开关、日志级别
+      name: app-config      # endpoints, timeouts, feature flags, log levels
   - secretRef:
-      name: app-secret      # 密码、密钥、token
+      name: app-secret      # passwords, keys, tokens
 ```
 
-用 `envFrom` 整体注入而非逐条 `env: - name/valueFrom`：新增一个配置项时只改 ConfigMap，不必同步改每个 Deployment——后者极易漏改其中一个服务，且漏改不报错，只是那个服务读到空值。
+Inject via `envFrom` instead of per-key `env: - name/valueFrom` so new keys edit ConfigMap only; per-key wiring silently leaves missed services with empty values.
 
-Secret 的清单文件本身**不入库**（见 `secret-never-commit-real`），仓库里只保留 `secret.example.yaml`。
+Keep real `Secret` manifests out of Git (`secret-never-commit-real`); commit `secret.example.yaml` only.

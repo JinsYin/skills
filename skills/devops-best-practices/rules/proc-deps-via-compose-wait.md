@@ -7,9 +7,9 @@ tags: proc, process-compose, docker-compose, entrypoint
 
 ## process-compose is the single entrypoint and starts docker compose first
 
-Two start commands (`docker compose up -d`, then `process-compose up`) → someone eventually runs only second: backend boots against absent database, error points at connection pool, not missing step. Agents especially start whatever last README line says.
+Two start commands (`docker compose up -d`, then `process-compose up`) → someone runs only second: backend boots against absent DB, error points at connection pool instead of missing step. Agents especially run whatever last README line says.
 
-`process-compose.yml` = only entrypoint. First process brings deps up, waits until healthchecks pass; every app process gates on it.
+`process-compose.yml` = sole entrypoint. First process brings deps up, waits until healthchecks pass; every app process gates on it.
 
 ```yaml
 processes:
@@ -33,4 +33,4 @@ process-compose -u .process-compose.sock down       # app processes only; depend
 docker compose down                                 # stop dependencies explicitly (never -v unless resetting data)
 ```
 
-Deps long-lived: `deps` defines no `shutdown` command, so `process-compose down` leaves containers and data running; next `up` fast. `--wait` treats service without `healthcheck` as ready once container runs, so app may connect before service accepts connections; give every default service healthcheck.
+Deps stay long-lived: `deps` defines no `shutdown` command, so `process-compose down` keeps containers and data alive for fast next `up`. `--wait` treats service without `healthcheck` as ready on container start; give every default service a healthcheck.

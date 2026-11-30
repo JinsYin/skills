@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Kustomize 与 Helm 双轨一致性校验（rule: deploy-kustomize-helm-parity）。
+"""Verify Kustomize and Helm dual-track parity (rule: deploy-kustomize-helm-parity).
 
-对每个环境分别渲染 `kubectl kustomize <deploy>/k8s/overlays/<env>` 与
-`helm template <deploy>/helm/chart -f values-<env>.yaml`，比较：
-  - 资源 Kind/name 集合
-  - ConfigMap data 键、Secret data/stringData 键（只比键，永不输出值）
-  - 每个工作负载容器的 env 变量名与 containerPort
-  - Ingress 的 ingressClassName、rules（host/path/pathType/backend）与 tls
+For each environment, renders `kubectl kustomize <deploy>/k8s/overlays/<env>` and
+`helm template <deploy>/helm/chart -f values-<env>.yaml`, then compares:
+  - Resource Kind/name sets
+  - ConfigMap data keys and Secret data/stringData keys (keys only, never values)
+  - Each workload container's env variable names and containerPort set
+  - Ingress ingressClassName, rules (host/path/pathType/backend), and tls
 
-用法：
+Usage:
   python3 k8s-parity.py [--deploy deploy] [--env uat ...] [--ignore [ENV:]Kind/name ...]
-退出码：0 一致；1 存在差异；2 环境或依赖错误。依赖 kubectl、helm、PyYAML。
+Exit codes: 0 in parity; 1 drift found; 2 environment or dependency error.
+Requires kubectl, helm, and PyYAML.
 """
 import argparse
 import os
@@ -31,7 +32,7 @@ def render(cmd):
     except FileNotFoundError:
         sys.exit(f"k8s-parity: `{cmd[0]}` not found on PATH")
     except subprocess.CalledProcessError as e:
-        # 渲染失败本身就是不一致：任一轨道跑不通都应阻断
+        # Render failure itself is drift: either broken track must block
         print(f"render failed: {' '.join(cmd)}\n{e.stderr.strip()}", file=sys.stderr)
         sys.exit(2)
     return [d for d in yaml.safe_load_all(out) if isinstance(d, dict) and d.get("kind")]
@@ -45,7 +46,7 @@ def pod_spec(doc):
 
 
 def summarize(docs):
-    """把渲染结果压成可比较的摘要：{Kind/name: {facet: set}}。"""
+    """Compress rendered manifests into a comparable summary: {Kind/name: {facet: set}}."""
     out = {}
     for d in docs:
         key = f"{d['kind']}/{(d.get('metadata') or {}).get('name')}"
@@ -118,7 +119,7 @@ def main():
     k_envs = {e for e in os.listdir(overlays) if os.path.isfile(os.path.join(overlays, e, "kustomization.yaml"))}
     h_envs = {f[len("values-"):-len(".yaml")] for f in os.listdir(chart) if f.startswith("values-") and f.endswith(".yaml")}
     failed = False
-    # 环境集合本身也要一致：多出的一侧意味着另一种工具部署不了该环境
+    # Environment sets themselves must match: an extra env means the other tool cannot deploy it
     for e in sorted(k_envs ^ h_envs):
         print(f"[{e}] env only in {'kustomize' if e in k_envs else 'helm'}")
         failed = True

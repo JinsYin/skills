@@ -1,26 +1,26 @@
 ---
-title: 依赖服务必须配 healthcheck，且 start_period 覆盖真实启动耗时
+title: Add healthchecks to dependency services and size start_period for cold init
 impact: HIGH
-impactDescription: 没有健康检查时应用会连上尚未就绪的数据库，报错指向应用而非依赖
+impactDescription: Without healthchecks, apps connect before dependencies are ready and surface misleading app errors
 tags: compose, docker-compose, healthcheck
 ---
 
-## 依赖服务必须配 healthcheck，且 start_period 覆盖真实启动耗时
+## Add healthchecks to dependency services and size start_period for cold init
 
-容器"已启动"不等于"可服务"。数据库进程起来到能接受连接之间可能有几十秒，期间应用连上去会拿到连接拒绝或认证失败——**报错指向应用，根因在依赖**，这是本地环境最常见的误诊。
+Started container != ready service. Databases take tens of seconds after boot to accept queries; early app connections hit connection refused or auth errors — **blaming app when root cause is dependency**.
 
-`start_period` 是关键参数：它期间的失败**不计入** `retries`，专门用于覆盖初始化窗口。首次初始化（建库、建表、导入种子数据）往往比后续启动慢一个数量级，`start_period` 要按首次算。
+Failures during `start_period` do **not** count toward `retries`. Cold first-time init (DB/table creation, seed data) runs an order of magnitude slower than restarts — size `start_period` for cold path.
 
 ```yaml
 healthcheck:
-  # 探真实可服务性，不要只探端口
-  test: ["CMD-SHELL", "gsql -U dap -d dap -c 'SELECT 1;' -h 127.0.0.1 || exit 1"]
+  # Probe real serviceability, not just TCP port binding
+  test: ["CMD-SHELL", "gsql -U app -d app -c 'SELECT 1;' -h 127.0.0.1 || exit 1"]
   interval: 10s
   timeout: 10s
   retries: 15
-  start_period: 90s     # 首次初始化建库建表，按最慢路径给
+  start_period: 90s     # sized for cold first-time database init
 ```
 
-**探针要探真实可服务性**：`nc -z localhost 5432` 只证明端口在监听，而数据库在恢复期同样监听端口却拒绝查询。执行一条真实查询才是有效探测。
+**Probe real readiness:** `nc -z localhost 5432` checks listening port only; recovering DB listens while rejecting queries. Run real query.
 
-依赖方用 `depends_on` 的 `condition: service_healthy` 消费这个结果，否则 healthcheck 配了也只是好看。
+Consume healthcheck in dependents via `depends_on` + `condition: service_healthy`; otherwise check is decorative.

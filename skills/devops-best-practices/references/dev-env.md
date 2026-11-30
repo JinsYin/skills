@@ -1,22 +1,22 @@
 # Dev Env: Create or Backfill
 
-Local dev environment = root `docker-compose.yml` (long-lived stateful deps: DB, cache, MQ, object store) + root `process-compose.yml` (dev processes: backend, frontend, workers, one-shot build/migrate steps). `process-compose -u .process-compose.sock up -D` = only start command (rules `proc-deps-via-compose-wait`, `proc-uds-socket-path`). Runtime `*.sock` ignored in `.gitignore`.
+Local dev env = root `docker-compose.yml` (long-lived stateful deps: DB, cache, MQ, object store) + root `process-compose.yml` (dev processes: backend, frontend, workers, one-shot build/migrate steps). `process-compose -u .process-compose.sock up -D` = sole start command (rules `proc-deps-via-compose-wait`, `proc-uds-socket-path`). Ignore runtime `*.sock` in `.gitignore`.
 
 ## When
 
-- **Create**: current task introduces project's first dependency service → same task creates both files (with every existing runnable process) in its own change; no separate prompt.
-- **Backfill**: project already has deps or runnable processes but lacks either file. Signs: README run steps, `scripts/*.sh` starting things, app config pointing at `localhost:5432`, `dev` script in `package.json`. Follow steps below.
-  - Noticed while starting a workflow step or a task that runs the app → steps 1–5, asking at step 3.
-  - User asked for dev env itself → steps 1, 2, 4, 5; request answers step 3.
+- **Create**: current task adds project's first dep service → create both files (with every existing runnable process) in same change; no separate prompt.
+- **Backfill**: project has deps or runnable processes but lacks either file (signs: README run steps, `scripts/*.sh` launchers, app config pointing at `localhost:5432`, `dev` script in `package.json`).
+  - Noticed starting workflow step or task running app → steps 1–5, ask at step 3.
+  - User asked for dev env directly → steps 1, 2, 4, 5 (request answers step 3).
 
 ## Backfill
 
-1. **Detect.** Look for root `docker-compose.yml`/`compose.yaml` and `process-compose.yml`. Both present → no backfill; rule deviations (e.g. two start commands) go in plan as optional alignment, not blocker.
-2. **Inventory from evidence.** Every row cites the file it came from.
-   - Deps: datasource/cache/MQ/S3 URLs in app config (`application*.yml`, `.env.example`, `config/*`), driver dependencies (`pom.xml`, `package.json`), existing compose files under other names, README run steps.
-   - Processes: runnable modules (Spring Boot plugin modules, `package.json` `dev`/`start` scripts, workers), build steps they need first (e.g. `mvn install` of a shared module), ports from config.
+1. **Detect.** Check root `docker-compose.yml`/`compose.yaml` and `process-compose.yml`. Both present → skip backfill; note rule deviations (e.g., two start commands) in plan as optional alignment, not blocker.
+2. **Inventory from evidence.** Cite source file on every row:
+   - Deps: datasource/cache/MQ/S3 URLs in app config (`application*.yml`, `.env.example`, `config/*`), driver deps (`pom.xml`, `package.json`), compose files under other names, README run steps.
+   - Processes: runnable modules (Spring Boot plugins, `package.json` `dev`/`start` scripts, workers), prerequisite build steps (e.g., `mvn install` of shared module), ports from config.
    - Unknown image version or port → ask.
-3. **Present the plan, then ask.** Show:
+3. **Present plan, then ask.** Show:
 
    | Dep | Image:tag | Host port | Healthcheck | Evidence |
    |---|---|---|---|---|
@@ -24,8 +24,8 @@ Local dev environment = root `docker-compose.yml` (long-lived stateful deps: DB,
    | Process | Command | Port | depends_on | Evidence |
    |---|---|---|---|---|
 
-   plus files to create (`docker-compose.yml`, `process-compose.yml`, `.env.example`, `.gitignore` with `*.sock`), docs whose run steps change (README, `CLAUDE.md` run section), verification below. Ask: **backfill first, or skip and continue**; wait for answer before writing any file. Skip → continue original task; answer stands for rest of session.
-4. **Implement**: inside workflow via its quick path (convention names it), else directly; read `compose-*` and `proc-*` rules first.
+   plus files to create (`docker-compose.yml`, `process-compose.yml`, `.env.example`, `.gitignore` with `*.sock`), docs with updated run steps (README, `CLAUDE.md` run section), cold-start check below. Ask: **backfill first, or skip and continue**; wait before writing files. Skip → resume original task; answer stands for session.
+4. **Implement**: inside workflow via quick path (named by convention), else directly; read `compose-*` and `proc-*` rules first.
 5. **Verify from cold**, then commit backfill alone:
 
    ```bash
@@ -34,6 +34,8 @@ Local dev environment = root `docker-compose.yml` (long-lived stateful deps: DB,
    # poll every process port / health endpoint until it answers, then:
    process-compose -u .process-compose.sock down
    ```
+
+Done when every process port/health endpoint answers from cold start and backfill commits cleanly.
 
 ## Skeletons
 

@@ -1,17 +1,17 @@
 ---
-title: 构建与运行分阶段，运行阶段只带运行时
+title: Split build and runtime stages so runner carries only the runtime
 impact: CRITICAL
-impactDescription: 单阶段镜像把编译器、源码与私库凭据一并带进产线
+impactDescription: Single-stage images ship compilers, source code, and private registry credentials into production
 tags: image, dockerfile, multistage, security
 ---
 
-## 构建与运行分阶段，运行阶段只带运行时
+## Split build and runtime stages so runner carries only the runtime
 
-多阶段构建不只是为了减小体积，更是为了**缩小攻击面**。单阶段镜像会把 JDK/Node、构建工具、源码、以及构建时用到的私库凭据文件全部留在产线镜像层里——即便最后一层删掉了，前面的层仍然可被提取。
+Multi-stage builds shrink both image size and **attack surface**. Single-stage images leave JDK/Node toolchains, source, and build-time private registry credentials in prod layers; deleting in later layer leaves earlier layers extractable.
 
-运行阶段选最小可用运行时：Java 用 JRE 而非 JDK，前端产物用 nginx 而非 Node。
+Pick minimal runtime for final stage: JRE over JDK for Java, Nginx over Node for static frontends.
 
-**错误（构建产物与工具链混在一层，`.m2/settings.xml` 里的私库凭据永久留在镜像中）：**
+**Wrong (toolchain and `.m2/settings.xml` private credentials stay in layers forever):**
 
 ```dockerfile
 FROM maven:3.9.9-eclipse-temurin-21
@@ -20,7 +20,7 @@ RUN mvn package
 ENTRYPOINT ["java", "-jar", "target/app.jar"]
 ```
 
-**正确（builder 阶段的一切都不进入 runner）：**
+**Right (only built artifact enters runner):**
 
 ```dockerfile
 FROM ${BASE_REGISTRY}maven:3.9.9-eclipse-temurin-21 AS builder

@@ -1,33 +1,33 @@
 ---
-title: 镜像 tag 策略单一来源，部署清单与 CI 对齐
+title: Derive CI push tags and deployment manifest tags from one strategy
 impact: HIGH
-impactDescription: 两侧各自维护 tag 时，部署拉到的不是刚构建的那个镜像
+impactDescription: Separate tag conventions cause green builds and green deploys that still run the previous image
 tags: ci, deploy, image-tag, release
 ---
 
-## 镜像 tag 策略单一来源，部署清单与 CI 对齐
+## Derive CI push tags and deployment manifest tags from one strategy
 
-CI 决定推什么 tag，部署清单决定拉什么 tag。这两个决定必须来自同一条规则，否则就会出现"构建成功、部署成功、但跑的是上一个版本"——最难查的一类问题，因为每一步都显示绿色。
+CI chooses pushed tag; deployment manifests choose pulled tag. Both must follow one rule, else "build green, deploy green, old image running" — hardest failure class because every check stays green.
 
-先把策略写成一句话，两侧都遵守它：
+State rule in one line, enforce on both sides:
 
-> push 到主干 → `latest`（预发环境消费）；打 tag → 版本号（生产消费）。
+> Push to main branch -> `latest` (staging consumes); Git tag -> version number (prod consumes).
 
 ```yaml
-# CI 侧
+# CI side
 DOCKER_TAG: &DOCKER_TAG ${DRONE_TAG:-latest}
 ```
 
 ```yaml
-# 部署侧（预发 overlay）
+# Deploy side (staging overlay)
 images:
   - name: registry.internal/org/app
-    newTag: latest            # 对齐 CI：push 落 latest
+    newTag: latest            # matches CI: push writes latest
 
-# 生产 overlay
+# Production overlay
 images:
   - name: registry.internal/org/app
-    newTag: 1.4.2             # 对齐 CI：tag 落版本号
+    newTag: 1.4.2             # matches CI: Git tag writes version
 ```
 
-**生产侧的版本号应由发版脚本统一 bump**，不要人工在多个文件里各改一遍——服务数量一多，漏改一个的概率接近必然。若同时维护 Kustomize 与 Helm 两套清单，两者的版本必须一起改，并在文档里点明这个联动关系。
+**Bump prod version tags via single release script**, never by hand across multiple files — missing one service becomes near-certain. Update Kustomize and Helm tracks together and document coupling.

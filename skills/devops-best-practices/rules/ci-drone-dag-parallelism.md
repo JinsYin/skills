@@ -7,16 +7,16 @@ tags: ci, drone, dag, depends_on, parallelism
 
 ## Run independent build steps in parallel and wire downstream steps with depends_on
 
-Drone switches execution mode implicitly across entire pipeline:
+Drone switches execution mode implicitly across whole pipeline:
 
 - **Zero steps define `depends_on`** → all steps run **sequentially** in file order.
-- **Any step defines `depends_on`** → entire pipeline enters **DAG mode**; every step without `depends_on` launches immediately in parallel after implicit `clone`.
+- **Any step defines `depends_on`** → whole pipeline enters **DAG mode**; every step without `depends_on` launches immediately in parallel after implicit `clone`.
 
 Rules:
 
-1. **With fan-in step** (e.g. archive upload, manifest check): independent image builds (`build-<module>`) omit `depends_on` to run in parallel; fan-in step lists every upstream step in `depends_on`.
-2. **Without fan-in step**: add `depends_on: [clone]` on independent builds to enable DAG parallelism instead of sequential execution.
-3. **Mode-switch audit**: when adding first `depends_on` to sequential pipeline, audit remaining steps—every step reading prior workspace output must declare its own `depends_on`.
+1. **With fan-in step** (archive upload, manifest check): independent builds (`build-<module>`) omit `depends_on` to run parallel; fan-in lists every upstream step in `depends_on`.
+2. **Without fan-in step**: add `depends_on: [clone]` on independent builds to trigger DAG parallelism instead of sequential run.
+3. **Mode-switch audit**: when adding first `depends_on` to sequential pipeline, audit remaining steps — every step reading prior workspace output must declare its own `depends_on`.
 
 **Example (semi-offline archive upload waiting on parallel Kaniko builds):**
 

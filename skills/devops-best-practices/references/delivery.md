@@ -1,14 +1,14 @@
 # Delivery Chain
 
-Delivery chain = `deploy/docker/Dockerfile.<role>`, root `.drone.yml`, `deploy/k8s/` (Kustomize) and `deploy/helm/chart/` (Helm), both always present and in parity (rule `deploy-kustomize-helm-parity`). Runs as own unit of work: GSD phase, Superpowers phase, Matt spec, Addy spec.
+Delivery chain = `deploy/docker/Dockerfile.<role>`, root `.drone.yml`, `deploy/k8s/` (Kustomize), `deploy/helm/chart/` (Helm) — both K8s tracks always present and in parity (rule `deploy-kustomize-helm-parity`). Run as own unit of work: GSD phase, Superpowers phase, Matt spec, Addy spec.
 
 ## Layout
 
 ```
 .drone.yml
 deploy/
-  README.md                 # delivery facts — the single source agents read
-  docker/Dockerfile.<role>  # one per role (backend, frontend…); modules sharing a role use a build arg
+  README.md                 # delivery facts — single source agents read
+  docker/Dockerfile.<role>  # one per role (backend, frontend…); shared role uses build arg
   k8s/base/                 # one file per workload + configmap.yaml + secret.example.yaml + ingress.yaml
   k8s/overlays/<env>/       # diff only (rule deploy-base-overlay-diff-only)
   helm/chart/               # templates/ mirror k8s/base; values-<env>.yaml mirror overlays/<env>
@@ -17,7 +17,7 @@ deploy/
 
 ## Order
 
-1. **Interview**; tell user answers get recorded in `deploy/README.md`, then write it. Unanswered fact → stop and ask.
+1. **Interview**; tell user answers persist in `deploy/README.md`, then write it. Unanswered fact → stop and ask.
 2. **Pipeline skeleton**: first deployable module end to end — Dockerfile, Drone build/push step, Kustomize base + every overlay, Helm template + every values file, parity green.
 3. **One module per plan/ticket** after that, each end to end.
 
@@ -25,29 +25,36 @@ deploy/
 
 | Fact | Drives |
 |---|---|
-| Deployable modules, their role, shared-Dockerfile build arg | `image-copy-artifact-exact-name`, layout |
+| Deployable modules, role, shared-Dockerfile build arg | `image-copy-artifact-exact-name`, layout |
 | Node arch (team default `linux/arm64`; confirm if different) | `ci-drone-platform-explicit`, `compose-platform-only-when-no-native`, image build platform |
-| CI network boundary (air-gapped? internal OS mirror?) & exact base `image:tag` in or uploadable to internal `BASE_REGISTRY` | `image-base-registry-arg`, `image-tz-explicit` |
-| Base-image & language mirrors (`BASE_REGISTRY` trailing-slash prefix, `NPM_REGISTRY` / Maven; OS mirror only if verified internal mirror exists) | `image-base-registry-arg`, `ci-anchor-repeated-values`, `ci-kaniko-image-build` |
+| CI network boundary (air-gapped? internal OS mirror?) + exact base `image:tag` in or uploadable to internal `BASE_REGISTRY` | `image-base-registry-arg`, `image-tz-explicit` |
+| Base-image + language mirrors (`BASE_REGISTRY` trailing-slash prefix, `NPM_REGISTRY` / Maven; OS mirror only if verified internal mirror exists) | `image-base-registry-arg`, `ci-anchor-repeated-values`, `ci-kaniko-image-build` |
 | Target registry host + namespace | `ci-anchor-repeated-values` |
-| Step tool images & Kaniko settings (`plugins/kaniko:1.13.7`, `skip_tls_verify: true` defaults; confirm internal registry mirror + public/Runner pull auth for step images, and optional semi-offline `tar_path`) | `ci-build-inside-container`, `ci-kaniko-image-build`, `ci-anchor-repeated-values`, `ci-drone-dag-parallelism` |
-| CD mode (manual / GitOps / Drone CI direct deploy to K8s; if direct deploy, read `references/direct-deploy.md`) | `references/direct-deploy.md`, `ci-explicit-event-scope` |
-| Drone secret names that already exist | `secret-ci-from-store-only`, `ci-drone-annotated-steps` |
-| Trigger `ref` + `event` (`refs/heads/master`, `refs/tags/*`, `push`/`tag`, plus `promote` target if any) and tag strategy per env | `ci-explicit-event-scope`, `ci-tag-strategy-single-source`, `deploy-no-latest-in-prod` |
-| Environments, namespace, replicas, ingress class (team default `nginx`), host, path, and TLS (default none) per env | `deploy-ingress-nginx`, overlays, values files |
-| Image pull policy and pull secret per env | overlays, values files |
-| Secret ownership per env (chart/overlay renders it vs ops applies it) | `deploy-config-secret-split`, `deploy-kustomize-helm-parity` |
-| Health endpoints and slow-start time | `deploy-three-probes` |
+| Step tool images + Kaniko settings (`plugins/kaniko:1.13.7`, `skip_tls_verify: true` defaults; confirm internal mirror + public/Runner pull auth, optional semi-offline `tar_path`) | `ci-build-inside-container`, `ci-kaniko-image-build`, `ci-anchor-repeated-values`, `ci-drone-dag-parallelism` |
+| CD mode (manual / GitOps / Drone CI direct K8s deploy → read `references/direct-deploy.md`) | `references/direct-deploy.md`, `ci-explicit-event-scope` |
+| Existing Drone secret names | `secret-ci-from-store-only`, `ci-drone-annotated-steps` |
+| Trigger `ref` + `event` (`refs/heads/master`, `refs/tags/*`, `push`/`tag`, plus `promote` target if any) + tag strategy per env | `ci-explicit-event-scope`, `ci-tag-strategy-single-source`, `deploy-no-latest-in-prod` |
+| Envs, namespace, replicas, ingress class (team default `nginx`), host, path, TLS (default none) per env | `deploy-ingress-nginx`, overlays, values files |
+| Image pull policy + pull secret per env | overlays, values files |
+| Secret ownership per env (chart/overlay renders vs. ops applies) | `deploy-config-secret-split`, `deploy-kustomize-helm-parity` |
+| Health endpoints + slow-start time | `deploy-three-probes` |
 | Runtime UID/GID | `image-nonroot-explicit-uid`, `deploy-securitycontext-match-image` |
 | Timezone | `image-tz-explicit` |
 
 ## `deploy/README.md`
 
-Sections: **Layout** · **Environments** (table: env · namespace · tag source · pull policy · ingress [class/host/path/TLS] · Secret owner) · **Registries** (target registry + base `image:tag` + mirrors + CI OS-mirror/offline facts) · **CI** (`platform`, step tool images, Kaniko version/TLS overrides, secret names, trigger `ref`/`event`, tag strategy, CD mode, semi-offline archive if any) · **Parity exceptions** (each `--ignore` with its reason; normally empty) · **Commands** (build, render, deploy per env). Facts only: rationale for generic rules stays in this skill.
+Project facts only (generic rationale stays in skill):
+
+- **Layout**: repo delivery tree
+- **Environments** (table): env · namespace · tag source · pull policy · ingress (`class`/`host`/`path`/`TLS`) · Secret owner
+- **Registries**: target registry, base `image:tag`, mirrors, CI OS-mirror/offline status
+- **CI**: `platform`, step tool images, Kaniko version/TLS overrides, secret names, trigger `ref`/`event`, tag strategy, CD mode, semi-offline archive if any
+- **Parity exceptions**: each `--ignore` with reason (normally empty)
+- **Commands**: build, render, deploy per env
 
 ## Keep In Sync
 
-Once any delivery file exists, task making change updates every existing file it touches, in same task:
+Once delivery file exists, update every touched delivery file in same task:
 
 | Change | Also update |
 |---|---|
@@ -55,7 +62,7 @@ Once any delivery file exists, task making change updates every existing file it
 | New port | Dockerfile `EXPOSE`, Service in both tracks, probes, process-compose |
 | New env var / config key | ConfigMap in both tracks (+ per-env values), `.env.example` |
 | New secret | Secret in both tracks (placeholders only), `.env.example`, Drone `from_secret` if CI needs it, `deploy/README.md` |
-| New dependency service | docker-compose.yml, ConfigMap host/port keys in both tracks |
+| New dependency service | `docker-compose.yml`, ConfigMap host/port keys in both tracks |
 
 ## Done Checks
 
@@ -67,7 +74,7 @@ helm lint deploy/helm/chart -f deploy/helm/chart/values-<env>.yaml
 python3 deploy/scripts/k8s-parity.py                                      # exit 0
 ```
 
-Applying to real cluster or pushing images = outward-facing: ask first.
+Done when every check exits 0. Apply to real cluster or push images = outward-facing: ask first.
 
 ## Skeletons
 
@@ -86,7 +93,7 @@ name: default
 
 platform:
   os: linux
-  arch: arm64                                    # team default; override per deploy/README.md
+  arch: arm64                                    # 团队默认 arm64；如有差异按 deploy/README.md 覆盖
 
 # 全局变量定义（YAML anchor，供各步骤复用，避免硬编码重复）
 global-variables:
@@ -170,10 +177,10 @@ steps:
 
 Optional `.drone.yml` patterns (only when `deploy/README.md` requires):
 
-- **Semi-offline archive upload**: add `tar_path: /drone/src/dist/images/<svc>-${DRONE_TAG:-latest}.tar` on Kaniko steps; wire downstream upload step with `depends_on: [build-api, build-frontend]` and drop `[clone]` on builds (`ci-drone-dag-parallelism`).
+- **Semi-offline archive upload**: add `tar_path: /drone/src/dist/images/<svc>-${DRONE_TAG:-latest}.tar` on Kaniko steps; wire downstream upload step with `depends_on: [build-api, build-frontend]`, drop `[clone]` on builds (`ci-drone-dag-parallelism`).
 - **Non-plugin `commands:` secrets**: inject via `environment.<VAR>: { from_secret: <name> }`, reference `$VAR` in shell (`secret-ci-from-store-only`).
 - **`promote` operational step**: add `promote` to top-level `trigger.event`; scope step with `when: { event: [promote], target: [<target>] }` (plus `ref: [refs/tags/*]` for tag-bound prod deploys), keep builds `[push, tag]` (`ci-explicit-event-scope`).
-- **Direct K8s deploy (no GitOps)**: read `references/direct-deploy.md` for 4-step pipeline, CI-secret `.env` auto-split, and namespace-scoped RBAC.
+- **Direct K8s deploy (no GitOps)**: read `references/direct-deploy.md` for 4-step pipeline, CI-secret `.env` auto-split, namespace-scoped RBAC.
 
 ```yaml
 # deploy/k8s/base/ingress.yaml
