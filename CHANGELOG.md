@@ -45,6 +45,8 @@
 
 ### Changed
 
+- **setup-rules 统一双层敏感访问控制（文件、Worktree 与受保护分支）**：新增零依赖 Python 共享守卫脚本 `assets/hooks/sensitive-guard.py` 并重构 `references/sensitive-file-access.md` 与 `SKILL.md`；以 `.agents/sensitive-access.json`（`filenames` / `files` / `dirs` / `branches`）作为唯一策略源，保留 `.env` / `.env.dev` / `.env.test` / `.env.prod` 显式文件名默认集，选中 `DevOps` 约定时同步预选 `.worktrees/deploy` 与 `deploy` 分支并在 `.gitignore` 增加 `/.worktrees/`；Layer 1 区分裸文件名、相对文件与递归目录精确编译至 Codex、Claude Code（补齐 `Grep`/`Glob`）、Cursor 与 Antigravity（移除全局 `~/.gemini/antigravity-cli/settings.json` 写入）；Layer 2 挂接 4 端项目级 `PreToolUse` / `before*` Hook 及可选 `~/` 用户全局 Shim（借 `git-common-dir` 跨 worktree 溯源并自动去重），实现误入 `.worktrees/deploy` 启动 Agent 零例外熔断、平衡模式 Git 分支读/切与 `.git` 底层读取拦截，以及 `setup-rules update` 对已有敏感配置老项目的全量自动迁移与刷新。
+
 - **doc-writing-best-practices 改用英文**：`SKILL.md`、`rules/_sections.md`、9 条 `rules/*.md` 与 `scripts/build.sh` 改写为精简英文并重新生成 `AGENTS.md`；定位仍专用于中文技术文档，保留 3 条 `cjk-*` 规则与全部规则中的中文示例；对齐 `_sections.md` 按影响级别排序（`content` → `struct` → `cjk`），修复 `scripts/build.sh` 误降级围栏代码块内 `##` 标题及 `cjk-number-spacing`、`cjk-latin-spacing`、`content-example-copy-ready` 中的示例瑕疵。
 
 - **setup-rules `PROMPTS.md` 合并提交约定**：`core.md` 在 `### Changelog & Prompts` 明确要求将 `PROMPTS.md` 与 `CHANGELOG.md`、文档或任务变更一同提交（代码与文档拆提交时优先合入文档/变更日志提交），仅在无其他待提交变更时兜底单独提交且严禁 `--amend` 已有提交；四个 SDD 约定（`gsd.md`、`matt.md`、`addy.md`、`superpowers.md`）同步将提示词记录时机调整为 `before final commit (else on completion)`，并放行 `matt.md` quick task 与 `superpowers.md` 计划收尾文档提交携带 `PROMPTS.md` / `CHANGELOG.md`。

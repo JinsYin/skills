@@ -1,11 +1,11 @@
 ---
 name: setup-rules
-description: "Conduct an interactive interview, then install selected agent conventions, adapters, `skillsw`, and sensitive-file read restrictions into a project; `update` refreshes installed items without prompting. Use when the user asks to set up agent rules, or run `update` after `setup-rules` conventions change (e.g. Skill Workflow sync). Not for reviewing or hand-editing `CLAUDE.local.md`."
+description: "Conduct an interactive interview, then install selected agent conventions, adapters, `skillsw`, and sensitive-access restrictions into a project; `update` refreshes installed items without prompting. Use when the user asks to set up agent rules, or run `update` after `setup-rules` conventions change (e.g. Skill Workflow sync). Not for reviewing or hand-editing `CLAUDE.local.md`."
 ---
 
 # setup-rules
 
-Assemble, never author. Conventions live verbatim in `assets/conventions/`; concatenate selected files byte-for-byte in the fixed order. Merge sensitive-file restrictions into native Agent configuration without replacing unrelated settings.
+Assemble, never author. Conventions live verbatim in `assets/conventions/`; concatenate selected files byte-for-byte in the fixed order. Merge sensitive-access controls (policy manifest, native denies, and guard hooks) without replacing unrelated settings.
 
 Modes: `setup-rules` → Workflow; `setup-rules update` → Update.
 
@@ -18,7 +18,7 @@ Workflow requires an interactive interview: ask, wait, clarify, and confirm the 
 | Cursor adapter | `assets/adapters/cursor/rules/`, `assets/adapters/cursor/hooks/`, `assets/adapters/cursor/hooks.json` | `.cursor/rules/`, `.cursor/hooks/`, `.cursor/hooks.json` | independently selectable |
 | Antigravity adapter | `assets/adapters/antigravity/gemini.md` | `GEMINI.md` | independently selectable |
 | skillsw | `assets/skillsw` | `skillsw` (project root, executable) | independently selectable |
-| Sensitive-file restrictions | `references/sensitive-file-access.md` | native Agent configuration | default set plus optional extras |
+| Sensitive-access guard | `assets/hooks/sensitive-guard.py`, `references/sensitive-file-access.md` | `.agents/sensitive-access.json`, `.agents/hooks/sensitive-guard.py`, native configs, project hooks, optional `~/` global shim | default set, DevOps worktree/branch when DevOps selected, plus optional extras |
 | Prototype template | `assets/templates/proto/AGENTS.md` | `.worktrees/proto/products/prototype/AGENTS.md` | when Design is selected and worktree exists |
 
 Convention order is fixed: core → design → vibecoding → karpathy → devops → gsd → matt → addy → superpowers. Skip unselected files.
@@ -72,9 +72,9 @@ The Antigravity adapter copies `assets/adapters/antigravity/gemini.md` to the pr
 
 **7. Ask about skillsw.** Independently ask whether to install `assets/skillsw` as project-root `skillsw`.
 
-**8. Collect sensitive files.** Preselect every project file named `.env`, `.env.dev`, `.env.test`, or `.env.prod`. Ask for extra project-relative files or directories. Empty means only this set; remove it only by explicit opt-out. Never infer beyond it or read protected contents. Follow [sensitive-file access controls](references/sensitive-file-access.md).
+**8. Collect sensitive targets.** Preselect bare filenames `.env`, `.env.dev`, `.env.test`, `.env.prod`; when DevOps selected, also preselect dir `.worktrees/deploy` and branch `deploy`. Remove preselected items only by explicit opt-out. Ask for extra project-relative files, dirs/worktrees, or branches (offer linking checked-out branch when supplied dir is git worktree), plus whether to install recommended `~/` global hook shim (blocks launches inside protected worktrees). Leave protected contents untouched. Follow [sensitive-file access controls](references/sensitive-file-access.md).
 
-**9. Ask about Git tracking.** Default for each applicable `.<tool>/`, `.agent/` (Antigravity) and `.agents/`: track all except its `skills/` subtree—add those exact directories to `.gitignore`, untrack their tracked files. If Design was selected, also add `/.worktrees/` to `.gitignore`. Ask only: keep default, or custom per directory; use custom only when user asks. If `skills-lock.json` exists and skills end up ignored, also plan these skills-lock entries:
+**9. Ask about Git tracking.** Default for each applicable `.<tool>/`, `.agent/` (Antigravity) and `.agents/`: track all except its `skills/` subtree—add those exact directories to `.gitignore`, untrack their tracked files (keeps `.agents/sensitive-access.json`, `.agents/hooks/`, `.agents/hooks.json`, `.codex/hooks.json` tracked). If Design or DevOps selected, also add `/.worktrees/` to `.gitignore`. Ask only: keep default, or custom per directory; use custom only when user asks. If `skills-lock.json` exists and skills end up ignored, also plan these skills-lock entries:
    - Keep `skills-lock.json` tracked and `git add` it; restores rebuild skills from it.
    - Add this block to `.worktreeinclude` so Claude Code/Codex copy skills into new worktrees; copying `.claude/skills/` too would stop Claude Code reading main checkout's. Entry exists uncommented → add comment:
 
@@ -84,7 +84,7 @@ The Antigravity adapter copies `assets/adapters/antigravity/gemini.md` to the pr
      ```
    - `.cursor/` in scope → add `mkdir -p .agents && cp -R "$ROOT_WORKTREE_PATH/.agents/skills" .agents/` to `.cursor/worktrees.json` `setup-worktree-unix`.
 
-**10. Confirm the manifest.** List outputs, sensitive targets, external settings, per-directory Git choices, exact ignore entries, tracked removals, and step 9 skills-lock entries. Confirm before writing.
+**10. Confirm the manifest.** List outputs, sensitive targets (`.agents/sensitive-access.json`, project hooks, optional `~/` global shim), external settings, per-directory Git choices, exact ignore entries, tracked removals, and step 9 skills-lock entries. Confirm before writing.
 
 **11. Assemble and write `CLAUDE.local.md`.** Always replace it with the selected files in fixed order; do not read or preserve the old file. Add the trailing blank line and verify the result matches the selected concatenation.
 
@@ -92,7 +92,7 @@ The Antigravity adapter copies `assets/adapters/antigravity/gemini.md` to the pr
 
 **13. Apply Git decisions.** Add confirmed ignore entries and run `git rm -r --cached` on declined tracked files, preserving local files and unrelated rules. Apply step 9 skills-lock entries, merging into existing `.worktreeinclude`/`.cursor/worktrees.json` without dropping lines or commands. Stop for unmanaged active files; never rewrite history, delete worktree files, or commit/push without authorization.
 
-**14. Install sensitive-file restrictions.** Merge the confirmed denies per the reference. Preserve unrelated or stricter settings; stop on incompatible policy. Report unenforced Antigravity UI and Cursor terminal/MCP paths.
+**14. Install sensitive-access guard.** Write `.agents/sensitive-access.json`, install `.agents/hooks/sensitive-guard.py`, and merge Layer 1 static denies, Layer 2 project hooks, and confirmed `~/` global shim per [sensitive-file access controls](references/sensitive-file-access.md). Preserve unrelated or stricter settings; stop on incompatible policy. Report limitations per reference.
 
 **15. Ensure `CLAUDE.md` and `AGENTS.md`.** Leave existing files unchanged. Otherwise create `CLAUDE.md` with only `# Project Conventions`, and `AGENTS.md` with exactly:
 
@@ -101,16 +101,16 @@ The Antigravity adapter copies `assets/adapters/antigravity/gemini.md` to the pr
 @CLAUDE.md
 ```
 
-**16. Validate and report.** Parse changed JSON/TOML, run available offline config-load checks, and test ignore matching without reading secrets. Report selections, changes, protected paths, limitations, Git decisions, and conflicts; if skills are ignored, point to Core's `### Skills` restore command for fresh clones.
+**16. Validate and report.** Parse changed JSON/TOML, run `python3 -m py_compile` and synthetic smoke checks on `sensitive-guard.py`, and test ignore matching without reading secrets. Report selections, changes, protected targets, limitations, Git decisions, and conflicts; if skills are ignored, point to Core's `### Skills` restore command for fresh clones.
 
 ## Update
 
-Refresh only installed items from current assets, without asking: invoking `update` pre-authorizes every overwrite, overriding every ask, confirm, or stop-and-ask step in Workflow and the reference. New selections need full `setup-rules`. Skip Workflow steps 2–10, 13, 15.
+Refresh installed items from current assets without asking: invoking `update` pre-authorizes overwrites and legacy sensitive-access auto-upgrade (including `~/` global shim when sensitive access is installed), overriding every ask, confirm, or stop-and-ask step in Workflow and the reference. New selections need full `setup-rules`. Skip Workflow steps 2–10, 13, 15.
 
 **1. Root.** As Workflow 1; stop if `CLAUDE.local.md` is missing.
 
-**2. Detect.** Match `CLAUDE.local.md` H2s to convention first H2s; existing targets mark installed subagents/adapters/`skillsw`; existing denies mark sensitive targets. Keep every unmatched H2 section, appended last in original order, so no user content is lost.
+**2. Detect.** Match `CLAUDE.local.md` H2s to convention first H2s; existing targets mark installed subagents/adapters/`skillsw`; existing `.agents/sensitive-access.json` or legacy static denies mark sensitive-access guard installed. Keep every unmatched H2 section, appended last in original order, so no user content is lost.
 
-**3. Write.** Diff targets against assets and skip identical ones. Rebuild `CLAUDE.local.md` in fixed order plus kept sections; copy agents/adapters/`skillsw` byte-for-byte, keeping `skillsw` executable; if Design was selected and `.worktrees/proto` exists, refresh `.worktrees/proto/products/prototype/AGENTS.md` from `assets/templates/proto/AGENTS.md`; replace only this skill's hook in `.cursor/hooks.json`; re-merge existing sensitive targets. On unparseable config or incompatible policy, skip and report that target.
+**3. Write.** Diff targets against assets and skip identical ones. Rebuild `CLAUDE.local.md` in fixed order plus kept sections; copy agents/adapters/`skillsw` byte-for-byte, keeping `skillsw` executable; if Design was selected and `.worktrees/proto` exists, refresh `.worktrees/proto/products/prototype/AGENTS.md` from `assets/templates/proto/AGENTS.md`; replace only matching entries for installed skill hooks (`enforce-subagent-model.sh`, `sensitive-guard.py`) without dropping unrelated hooks; when sensitive-access guard is installed, run `Update migration` in [sensitive-file access controls](references/sensitive-file-access.md). On unparseable config or incompatible policy, skip and report that target.
 
 **4. Report.** As Workflow 16, plus overwritten files, kept unmatched sections, and skipped targets.
