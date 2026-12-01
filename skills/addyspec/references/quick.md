@@ -78,4 +78,4 @@ tasks/quick/
      | <id> | <one-line title> | YYYY-MM-DD | <short-hash> | <status> | [<id>-<slug>](./<id>-<slug>/) |
      ```
 
-5. **Commit docs and report.** Stage only `tasks/quick/<id>-<slug>/plan.md`, `tasks/quick/<id>-<slug>/summary.md`, and `tasks/quick/README.md`; commit per project conventions (e.g. `docs(quick): <summary>`). Report task ID, `plan.md` / `summary.md` paths, code commit hash, and docs commit hash.
+5. **Commit docs and report.** Stage only `tasks/quick/<id>-<slug>/plan.md`, `tasks/quick/<id>-<slug>/summary.md`, and `tasks/quick/README.md` (plus project-required logs such as `CHANGELOG.md` or `PROMPTS.md` if updated, no code); commit per project conventions (e.g. `docs(quick): <summary>`). Report task ID, `plan.md` / `summary.md` paths, code commit hash, and docs commit hash.
