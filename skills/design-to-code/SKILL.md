@@ -114,7 +114,7 @@ Mark every component shared by 2+ pages; Step 3 settles them before any page. Th
 
 - `.design-to-code/index.md`: per page id, prototype source line ranges, CSS selectors, states, shared components; `restyle` records structure only. Note CSS overrides hiding/moving a block; hidden blocks not ported
 - `.design-to-code/progress.md`: slices done with commits, decisions, gaps, sanctioned deviations; updated per slice. After context compaction read these two, not prototype
-- `scripts/visual-targets.mjs` (format in `visual-check.mjs` header): every page, first drawer, dialog, toast, menu, and each spec state reachable by flag
+- `scripts/visual-targets.mjs` (format in `visual-check.mjs` header): every page, each distinct overlay template (form/detail drawer, confirm dialog, sub-modal, dropdown, hover popover, toast), focused input state, and each spec state reachable by flag
 
 ### Step 3 — Build
 
@@ -125,7 +125,7 @@ Bottom-up: primitives → shared components → one committed slice per page (do
 Copy skill's `scripts/visual-check.mjs` to `<app>/scripts/`, ignore `.visual-check/` in `.gitignore` and linter config (flat `eslint.config.*` doesn't read `.gitignore`; scans/OOMs on built assets). Serve built app; `full` or `restyle` also serve prototype built into `.visual-check/`, never under `products/`.
 
 1. `node scripts/visual-check.mjs smoke <appUrl>`: every class generates CSS, no console error, no horizontal overflow at 1280 and 1440. Fix or justify each finding. `lite` stops here
-2. `full`: `node scripts/visual-check.mjs diff <protoUrl> <appUrl>`, view diffs largest first, sort each: sanctioned → `progress.md`; defect → fix, measuring computed styles on that element only
+2. `full`: `node scripts/visual-check.mjs diff <protoUrl> <appUrl>`, view diffs largest first, sort each: sanctioned → `progress.md`; defect → fix, measuring computed styles on that element only. Treat global scale drift (fluid unit/`zoom` dropped for static `px`), wrong overlay kind (drawer vs dialog), and wrong trigger (`hover` vs `click`) as defects, never sanctioned
 3. `restyle`: `node scripts/visual-check.mjs diff --structure <protoUrl> <appUrl>`; every prototype text appears in order, side-by-side shots show same blocks and overlay types. Fix omissions only; visual differences are the point
 4. Rerun `diff --only <names>` on fixed targets. Max two rounds; leftover defects go to handoff
 
@@ -249,7 +249,8 @@ Check each finished component by reading code against DESIGN.md and prototype so
 
 - [ ] shadow direction, blur, colour; don't default to `shadow-md`
 - [ ] exact radius (`rounded-md` ≠ `rounded-lg`)
-- [ ] visible hover, focus, active, disabled feedback
+- [ ] visible hover, focus, active, disabled feedback; composite inputs (`focus-within` wrappers, custom-clear search boxes) hide native clear buttons and add `focus-visible:outline-none` on inner `<input>`
+- [ ] overlay container (drawer vs dialog, multi-step inside same drawer vs nested modal) and trigger (`hover` vs `click`) match prototype
 - [ ] weight (`font-medium` ≠ `font-semibold` ≠ `font-bold`)
 - [ ] letter spacing; rare for CJK, common as `tracking-tight` on Latin headings
 - [ ] opacity and overlays (`bg-black/50` scrims)
@@ -294,6 +295,14 @@ First choice is likeliest, not final. `--accent` usually maps to `primary-contai
 ### 7. Hex dropped straight into a CSS variable
 
 Theme config reads `hsl(var(--primary))`, so variables hold bare triplets (`0 75.1% 41.6%`). Raw `#ba1a1a` becomes `hsl(#ba1a1a)`, fails silently; page turns black or transparent. Mapping file includes conversion script.
+
+### 8. Prototype fluid scaling or `zoom` with portal overlays
+
+Prototypes may scale via fluid root unit (`clamp(...)`) or `html { zoom }` while `DESIGN.md` records nominal `px` at one width. Static `px` oversizes 1280–1512px viewports 15–20%; scale `DESIGN.md` layout/type tokens by that fluid unit and keep fixed-width overlays stable if prototype does. At root `zoom != 1`, Radix/Floating UI `fixed` transforms double-scale and drift off triggers — compensate `[data-radix-popper-content-wrapper]` with `zoom: calc(1 / var(--page-zoom))` and child with `zoom: var(--page-zoom)`.
+
+### 9. Custom utilities stripped by `tailwind-merge`
+
+Beyond `text-*` / `shadow-*` tokens (`references/design-md-mapping.md`), `cn()` (`twMerge`) also drops custom pattern or token classes sharing a Tailwind prefix when paired with built-in utilities (e.g. `.bg-stripe` dropped beside `bg-transparent`; custom `rounded-*`, `max-w-*`). Register custom token groups in `extendTailwindMerge`, or name one-off pattern utilities without colliding prefixes (e.g. `.expired-slot-stripe`).
 
 ## Output protocol
 
