@@ -9,7 +9,7 @@ metadata:
 
 # NestJS Best Practices
 
-NestJS 11 backend rules: 54 rules, 9 categories, ordered by **consequence of violation**.
+NestJS 11 backend rules: 55 rules, 9 categories, ordered by **consequence of violation**.
 
 ## How to use this skill
 
@@ -35,6 +35,7 @@ Route by **what you touch**, not by reading categories top to bottom:
 | Wiring authentication / authorization | `auth-*` |
 | Adding a feature module or package docs | `naming-module-layout`, `stack-module-readme`, `layer-cross-module-via-service` |
 | Bootstrap, config, logging, tests | `stack-*` |
+| Hardening HTTP headers or slow-request timeouts | `stack-http-hardening`, `stack-bootstrap` |
 | Code review | Categories matching the files in the diff |
 
 Done when every rule you opened holds in the diff. Record any exception in project `CLAUDE.md`.
@@ -64,9 +65,9 @@ Ordered by **consequence of violation**, not frequency. CRITICAL: immediate bug,
 | 6 | Response envelopes & error codes | HIGH | `envelope-` | 5 |
 | 7 | DTO conventions | HIGH | `dto-` | 5 |
 | 8 | Naming conventions | MEDIUM | `naming-` | 6 |
-| 9 | Stack baseline | LOW | `stack-` | 6 |
+| 9 | Stack baseline | LOW | `stack-` | 7 |
 
-`db-gauss-driver-selection`, `db-gauss-pool-provider`, and `db-migration-generate-not-push` are CRITICAL even though the category is HIGH: a wrong driver fails authentication, a missing pool error listener crashes the process, and `push` drops columns with no history.
+`db-gauss-driver-selection`, `db-gauss-pool-provider`, and `db-migration-generate-not-push` are CRITICAL even though the category is HIGH: a wrong driver fails authentication, a missing pool error listener crashes the process, and `push` drops columns with no history. `stack-http-hardening` is HIGH even though `stack-` is LOW: Express banners, 300s default request timeouts, and missing security headers fail pre-launch DAST scans.
 
 ## Rule index
 
@@ -147,6 +148,7 @@ Ordered by **consequence of violation**, not frequency. CRITICAL: immediate bug,
 - `stack-baseline` — Node 24, Nest 11, Drizzle, pnpm, and the pinned Gauss and SM libraries
 - `stack-config-schema` — Zod-validated `@nestjs/config`; no scattered `process.env`
 - `stack-bootstrap` — Global prefix, pino logger, shutdown hooks, gated Swagger
+- `stack-http-hardening` — Disable `x-powered-by`, tighten Node HTTP timeouts (`keepAliveTimeout < headersTimeout <= requestTimeout`), lightweight API security headers, logout-only `Clear-Site-Data`
 - `stack-logging` — `nestjs-pino` 4.x JSON logs with a redact list
 - `stack-testing` — Jest unit tests with a mocked Repository; Supertest for HTTP
 - `stack-module-readme` — Root README always; one README per workspace package

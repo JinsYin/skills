@@ -21,3 +21,5 @@ await app.listen(port);
 CORS origins come from config. An open `enableCors()` with a reflected origin is a credentialed cross-site hole; list origins.
 
 Mount Swagger only when config says so (local and staging). Do not expose `/docs` on a production process that has no auth in front of it. The Swagger path is not a `@Public()` API route; it is a separate `SwaggerModule.setup`.
+
+Also disable `x-powered-by`, tighten Node `http.Server` slow-request timeouts, and apply API security headers (`stack-http-hardening`).

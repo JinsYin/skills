@@ -8,6 +8,8 @@
 
 ### Added
 
+- **nestjs-best-practices HTTP 启动安全加固基线**：新增规则 `stack-http-hardening`（`HIGH`），规定在共享 HTTP 启动函数中禁用 Express `x-powered-by`、挂载零新增依赖的轻量 API 安全响应头中间件（允许 OAuth/SSO 跳转覆写 `Referrer-Policy: no-referrer`、仅在登出接口输出 `Clear-Site-Data`），并收紧 Node `http.Server` 慢速超时满足 `keepAliveTimeout < headersTimeout <= requestTimeout` 且同步将 `connectionsCheckingInterval` 压低至 `< headersTimeout`（`requestTimeout` 仅约束入站请求、不中断流式下载）；`stack-bootstrap`、`SKILL.md`（54 → 55 条）同步更新并重建 `AGENTS.md`（#73）。
+
 - **devops-best-practices 前端 Nginx 与 Ingress 安全加固基线**：新增规则 `image-nginx-http-hardening`（`CRITICAL`），覆盖前端容器 `nginx.conf` 防慢速攻击超时与 `keepalive_time` 硬上限、`server_tokens off`、适配 SPA 预览与样式的安全响应头基线（含严禁在 `/` 下发 `Clear-Site-Data`），以及子 `location` 声明 `Cache-Control` 吞掉 `server` 级 `add_header` 的静默陷阱；`deploy-ingress-nginx` 补充防慢速标准注解（`limit-connections` / `proxy-connect-timeout` / `proxy-send-timeout`）、Controller `ConfigMap` 与 `configuration-snippet` 禁用边界及上游云 LB 终结说明；同步更新 `SKILL.md` 并重建 `AGENTS.md`。
 
 ### Changed
