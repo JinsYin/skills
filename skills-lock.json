@@ -21,10 +21,10 @@
     },
     "self-improve": {
       "source": "jinsyin/skills",
-      "commit": "6cf30494fd085403240f6671ea7ea282c65416e3",
+      "commit": "607ed94f978ff0b0ebf855827780f42112cd0390",
       "sourceType": "github",
       "skillPath": "skills/self-improve/SKILL.md",
-      "computedHash": "6b0bac9fdea5562b371579adb695a8e75a4f561ae7e466dd6b76e41fd894cfc1"
+      "computedHash": "6ff815c934407d7c97e52915b84669fc221055828f11cabbccf38e3e044fc8fe"
     },
     "setup-rules": {
       "source": "JinsYin/skills",
