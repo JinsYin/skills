@@ -24,6 +24,7 @@
 
 ### Fixed
 
+- **setup-rules Core 语言规则覆盖进度说明与压缩后回复**：`core.md` 的 `Language` 条目由 `Reply in Chinese` 收紧为覆盖所有用户可见消息（含工具调用间的进度说明与上下文压缩后的回复，不受英文上下文影响），避免长英文上下文或压缩后回落英文（#43）。
 - **self-improve digest 跳过 `api-request-blob` 记录**：Claude Code 2.1.312 起每次请求另写一条无 `usage` 的 `api-request-blob` 副本，`runtimes/claude.py` 在 `events()` 与 `subagents()` 中跳过该记录类型，消除误报的 `[retry]`、重复的 `SKILL`/`AGENT` 行与翻倍的 `calls` 计数（#44）。
 - **self-improve agy 适配器数据目录发现与 `@` 路径匹配**：`scripts/runtimes/agy.py` 不再硬编码 `~/.gemini/antigravity`，新增 `roots()` 自动发现 `$AGY_HOME`、`~/.gemini/antigravity`、`~/.gemini/antigravity-cli` 及 `~/.agy*/.gemini/antigravity*` profile 目录（兼容 `$HOME` 指向 `.agy*` 时向上发现父级主目录），`from_path()` 从传入的 `.db` 或 `brain/<cid>/...` 路径推导实际根目录与会话 DB（同步扩展 `runtimes/__init__.py` 自动识别 `brain/.../transcript*.jsonl`），且 `find()` 同时匹配字面 `@` 与 `%40` 两种 URI 编码，修复含 `@` 工作区路径与多 profile 下 `matched 0` 及打开 DB 失败问题（#75）。
 - **design-to-code 覆盖全部浮层模板、流体缩放补偿与复合控件陷阱**：Step 2 `visual-targets.mjs` 扩为覆盖每类浮层模板（表单/详情抽屉、确认弹窗、子弹窗、下拉框、悬停浮窗、吐司）与输入框聚焦态，Step 4 将全局比例漂移（丢弃原型流体单位/`zoom`）、浮层容器错配（抽屉/弹窗）和触发方式错配（`hover`/`click`）明确归为缺陷而非认可偏差；Fidelity checklist 补充复合输入框清除按钮/内层 `focus-visible:outline-none` 及同抽屉切页核验；Traps 新增流体缩放下 Radix 弹层 `zoom` 坐标补偿与自定义前缀工具类被 `tailwind-merge` 剔除两项避坑规则（#78）。
