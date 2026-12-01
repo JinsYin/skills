@@ -14,6 +14,7 @@
 
 ### Fixed
 
+- **self-improve agy 退出码误报**：`runtimes/agy.py` 改为仅在命令输出分隔行（`Command output:` / `Output:` / `Stdout:`）之前的状态头按行匹配 `(?:The c|C)ommand exited with code <n>`，兼容 CLI 与 IDE 格式，不再因 `stdout` 或文件正文包含历史报错文本误标 `ERROR`（#69）。
 - **addyspec `quick` 文档提交暂存范围**：`references/quick.md` 保持第 3 步纯代码提交不变，改为在第 5 步 `docs(quick)` 提交中明确一并暂存已更新的项目约定日志（如 `CHANGELOG.md`、`PROMPTS.md`），对齐 `setup-rules` 文档/日志合并提交约定并保留干净代码回滚（#60）。
 - **self-improve agy 适配器调用归属、缓存 Token 与压缩统计**：`runtimes/agy.py` 改用结果步骤 `metadata.4.1` 中的真实 `call_id` 关联工具结果，避免 API 流中断导致 FIFO 队列永久错位误报其他工具出错；输入 Token 合并缓存命中项 `u.5`，并识别 `step_type=23` 上下文压缩事件。
 - **design-to-code `visual-check.mjs` `classCheck()` 完整选择器边界匹配**：改用 `(?<!\\)\.<sel>(?![\w\\-])` 正则校验替代裸 `css.includes()`，避免失效类名命中更长生成类名的前缀子串（如 `text-table-head` 误命中 `.text-table-header`）而在 `smoke` 中漏报（#52）。

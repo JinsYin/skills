@@ -13,7 +13,8 @@ from urllib.parse import quote
 from .common import Session, clip, epoch, skill_reads, tool_key
 
 ROOT = os.path.expanduser("~/.gemini/antigravity")
-EXIT = re.compile(r"exited with code (-?\d+)")
+EXIT = re.compile(r"^[ \t]*(?:The c|C)ommand exited with code (-?\d+)\.?$", re.M)
+OUT = re.compile(r"\n[ \t]*(?:Command output|Output|Stdout):")
 # 已观察到的字段号（无官方 schema）：step_type 14 = 用户输入，15 = 模型回合（含工具调用），
 # 23 = 上下文压缩摘要（field 30.5），带 field 140 的 step = 工具结果（metadata field 4.1 含 call_id）
 USER, PLANNER, COMPACT = 14, 15, 23
@@ -168,8 +169,9 @@ class AgySession(Session):
                 body = text(one(p, 140, 2, 1))
                 # 优先取结果步骤 metadata.4.1 的真实 call_id，避免流中断或未执行调用让 FIFO 队列永久错位
                 cid = text(one(meta or b"", 4, 1)) or (pending.popleft()[0] if pending else f"s{idx}")
-                codes = [int(c) for c in EXIT.findall(body)]
-                yield {"k": "result", "id": cid, "body": body, "error": bool(err) or any(c != 0 for c in codes)}
+                # 只检查命令输出分隔行之前的状态头，避免 stdout 或文件正文含历史退出码时误报 ERROR
+                m = EXIT.search(OUT.split(body, 1)[0])
+                yield {"k": "result", "id": cid, "body": body, "error": bool(err) or (m is not None and int(m.group(1)) != 0)}
             for _, _, _, i, o in by_step.pop(idx, []):
                 yield {"k": "usage", "ctx": i, "out": o}
         for gs in by_step.values():
