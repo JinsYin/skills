@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **devops-best-practices 前端 Nginx 与 Ingress 安全加固基线**：新增规则 `image-nginx-http-hardening`（`CRITICAL`），覆盖前端容器 `nginx.conf` 防慢速攻击超时与 `keepalive_time` 硬上限、`server_tokens off`、适配 SPA 预览与样式的安全响应头基线（含严禁在 `/` 下发 `Clear-Site-Data`），以及子 `location` 声明 `Cache-Control` 吞掉 `server` 级 `add_header` 的静默陷阱；`deploy-ingress-nginx` 补充防慢速标准注解（`limit-connections` / `proxy-connect-timeout` / `proxy-send-timeout`）、Controller `ConfigMap` 与 `configuration-snippet` 禁用边界及上游云 LB 终结说明；同步更新 `SKILL.md` 并重建 `AGENTS.md`。
+
 ### Changed
 
 - **addyspec `debug` 修复前先确认方案**：`SKILL.md` 的 `Dispatch` 第 4 步恢复 `local` 行遵循 `Supplements` 并将 `Supplements` 范围扩展至全部命令，新增 `debug` 补充规则——先汇报根因与修复选项，除非用户明确要求直接修复，否则等待确认后再修改文件或提交。

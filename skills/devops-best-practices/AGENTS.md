@@ -1,7 +1,7 @@
 # DevOps Best Practices
 
 > Generated from `rules/` by `scripts/build.sh`. Do not edit by hand.
-> Generated at: 2026-11-30 14:45:25
+> Generated at: 2026-12-01 10:48:23
 
 ## 1. Image Build
 
@@ -139,6 +139,71 @@ ENTRYPOINT ["java", "-jar", "/app/app.jar"]
 ```
 
 
+### Harden frontend Nginx against slow HTTP attacks and missing security headers
+
+Container Nginx serving SPA static bundles ships with permissive 60s read timeouts and zero security response headers, failing pre-launch DAST scans on Slow HTTP DoS and missing headers.
+
+**Slow-HTTP & fingerprint baseline (`http` block):**
+
+- Set `server_tokens off;` to suppress version banners.
+- Bound slow requests and total connection lifetime: `client_header_timeout 10s;`, `client_body_timeout 10s;`, `send_timeout 15s;`, `keepalive_timeout 30s;`, `keepalive_time 60s;` (Nginx 1.19.10+ caps trickle-byte keep-alive renewal), `reset_timedout_connection on;`, `client_max_body_size 1m;`.
+
+**SPA-safe security headers (`always` on every response):**
+
+- `X-Frame-Options "SAMEORIGIN"`: avoid `DENY` when app previews PDFs in same-origin `blob:` `<iframe>`.
+- `Content-Security-Policy`: match actual app needs — e.g. allow `style-src 'self' 'unsafe-inline'` if components set inline `style`, `img-src 'self' data: blob:` for converted DOCX/image previews, `frame-src 'self' blob:` for PDF previews, `frame-ancestors 'self'`, `base-uri 'self'`, `form-action 'self'`.
+- `Strict-Transport-Security "max-age=31536000"`: omit `includeSubDomains` unless every sibling subdomain serves HTTPS permanently.
+- `X-Content-Type-Options "nosniff"`, `Referrer-Policy "strict-origin-when-cross-origin"`, `Cross-Origin-Opener-Policy "same-origin"`, `Cross-Origin-Resource-Policy "same-origin"`, standard plural `Permissions-Policy "camera=(), microphone=(), geolocation=()"`.
+- Add legacy scan-compat headers (`X-Permitted-Cross-Domain-Policies "none"`, `X-Download-Options "noopen"`, `X-XSS-Protection "1; mode=block"`) only when compliance scanners require zero-finding sweeps.
+- Keep `Clear-Site-Data` strictly on backend logout endpoints — never on `/` or static Nginx (wipes sessions on every page load).
+
+**Silent pitfall — `add_header` inheritance:** declaring any `add_header` (such as `Cache-Control`) inside a `location` block silently discards **all** `server`-level `add_header` directives.
+
+**Wrong (`location` `Cache-Control` drops every `server` security header):**
+
+```nginx
+server {
+  add_header X-Frame-Options "SAMEORIGIN" always;
+  add_header X-Content-Type-Options "nosniff" always;
+
+  location = /index.html {
+    add_header Cache-Control "no-cache" always; # drops X-Frame-Options and X-Content-Type-Options!
+  }
+}
+```
+
+**Right (keep `nginx.conf` self-contained or include shared snippet in every `location` with `add_header`):**
+
+```nginx
+http {
+  server_tokens off;
+  client_header_timeout 10s;
+  client_body_timeout 10s;
+  send_timeout 15s;
+  keepalive_timeout 30s;
+  keepalive_time 60s;
+  reset_timedout_connection on;
+  client_max_body_size 1m;
+
+  server {
+    listen 8080;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    # ...remaining security headers...
+
+    location = /index.html {
+      add_header Cache-Control "no-cache" always;
+      add_header X-Frame-Options "SAMEORIGIN" always;
+      add_header X-Content-Type-Options "nosniff" always;
+      # repeat full security header block here and in location /assets/
+    }
+  }
+}
+```
+
+Verify with real `nginx` container smoke test across `/`, `/index.html`, and `/assets/*` that every route returns both `Cache-Control` and all security headers.
+
+
 ### Run non-root with an explicit numeric UID and GID
 
 Root containers grant host privilege on escape. Creating user alone is not enough — **pin numeric UID/GID explicitly to match deployment manifest**.
@@ -258,6 +323,12 @@ Omitting `spec.ingressClassName` or using deprecated `kubernetes.io/ingress.clas
 - **HTTP-only default** — omit `spec.tls` (TLS terminates upstream or stays internal); add `spec.tls` only when `deploy/README.md` requires in-cluster TLS.
 - **Rules and backend** — explicit `host`, `<path>`, `pathType: Prefix` (or `Exact` when needed), numeric `backend.service.port.number` matching target Service `port`.
 - **Kustomize and Helm dual-track** — omit env `metadata.namespace` in `k8s/base/ingress.yaml` (`overlays/<env>/kustomization.yaml` injects `namespace:`), patch per-env `host` in overlays (`deploy-base-overlay-diff-only`); render `metadata.namespace` and `spec.rules` from `values-<env>.yaml` in Helm (`deploy-kustomize-helm-parity`).
+
+**Hardening & gateway boundary:**
+
+- **Anti-Slowloris standard annotations** — set `nginx.ingress.kubernetes.io/limit-connections` (e.g. `"50"`), `proxy-connect-timeout` (`"10"`), and `proxy-send-timeout` (`"30"`) identically in Kustomize and Helm; keep `proxy-body-size` and `proxy-read-timeout` sized for legitimate uploads and streaming downloads.
+- **Controller ConfigMap vs. snippets** — `client-header-timeout`, `client-body-timeout`, and `keep-alive` live in the Nginx Ingress Controller global `ConfigMap`; avoid `configuration-snippet` (frequently disabled on CCE/hardened clusters).
+- **Upstream LB boundary** — when an upstream cloud LB (e.g. public ELB) terminates HTTPS/TCP before Ingress, edge slow-HTTP timeouts, TLS cipher suites, and LB `Server` headers must be changed on the LB itself alongside cluster hardening.
 
 **Wrong** — legacy annotation, unrequested `spec.tls`, hardcoded env namespace in Kustomize base:
 
