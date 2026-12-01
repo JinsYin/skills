@@ -13,7 +13,7 @@ def detect():
 
 def by_path(path):
     p = os.path.abspath(path)
-    if p.endswith(".db"):
+    if p.endswith(".db") or ("/brain/" in p and "/.system_generated/logs/transcript" in p):
         return agy
     if "/.codex/" in p or os.path.basename(p).startswith("rollout-"):
         return codex
