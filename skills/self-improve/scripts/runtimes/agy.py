@@ -1,8 +1,10 @@
-"""Antigravity (agy CLI and IDE): ~/.gemini/antigravity/conversations/<id>.db (SQLite).
+"""Antigravity (agy CLI and IDE): <root>/conversations/<id>.db (SQLite), where <root> is
+~/.gemini/antigravity, ~/.gemini/antigravity-cli, ~/.agy*/.gemini/antigravity*, or $AGY_HOME.
 `steps` rows hold protobuf blobs, decoded here without a schema by field number;
 `gen_metadata` holds one row per model call (model, token usage). The index
 conversation_summaries.db maps conversations to workspaces, titles and parents."""
 import collections
+import glob
 import json
 import os
 import re
@@ -75,8 +77,34 @@ def connect(path):
     return sqlite3.connect(f"file:{path}?mode=ro", uri=True)
 
 
-def summaries(where, args):
-    db = os.path.join(ROOT, "conversation_summaries.db")
+def roots():
+    """Existing Antigravity data dirs: $AGY_HOME, default IDE/CLI dirs, and ~/.agy* profiles."""
+    cands = []
+    if os.environ.get("AGY_HOME"):
+        cands.append(os.path.expanduser(os.environ["AGY_HOME"]))
+    home = os.path.abspath(os.path.expanduser("~"))
+    # 在 agy4 等包装器内 $HOME 被改写为 /Users/<u>/.agy*，一并纳入父级真实主目录以发现 IDE 与兄弟 profile
+    homes = [home, os.path.dirname(home)] if os.path.basename(home).startswith(".agy") else [home]
+    for h in homes:
+        cands.extend([
+            os.path.join(h, ".gemini", "antigravity"),
+            os.path.join(h, ".gemini", "antigravity-cli"),
+            *sorted(glob.glob(os.path.join(h, ".agy*", ".gemini", "antigravity*"))),
+        ])
+    seen, out = set(), []
+    for d in cands:
+        p = os.path.realpath(d)
+        if p not in seen and os.path.isdir(p) and (
+            os.path.exists(os.path.join(p, "conversation_summaries.db"))
+            or os.path.isdir(os.path.join(p, "conversations"))
+        ):
+            seen.add(p)
+            out.append(p)
+    return out
+
+
+def summaries(where, args, root=ROOT):
+    db = os.path.join(root, "conversation_summaries.db")
     if not os.path.exists(db):
         return []
     c = connect(db)
@@ -85,24 +113,48 @@ def summaries(where, args):
 
 
 def find(cwd, ids):
-    uri = "file://" + quote(os.path.abspath(cwd))
-    rows = [r for r in summaries("nesting_depth = 0 and workspace_uris like ?", (f'%"{uri}"%',))
-            if os.path.exists(os.path.join(ROOT, "conversations", r["conversation_id"] + ".db"))]
+    abs_cwd = os.path.abspath(cwd)
+    # Antigravity workspace_uris 保留字面 '@'，兼容字面与 %40 两种编码
+    uris = sorted({"file://" + quote(abs_cwd, safe="/@:"), "file://" + quote(abs_cwd)})
+    clause = " or ".join("workspace_uris like ?" for _ in uris)
+    params = tuple(f'%"{u}"%' for u in uris)
+    rows = []
+    seen = set()
+    for root in roots():
+        for r in summaries(f"nesting_depth = 0 and ({clause})", params, root=root):
+            cid = r["conversation_id"]
+            if cid not in seen and os.path.exists(os.path.join(root, "conversations", cid + ".db")):
+                seen.add(cid)
+                rows.append((r, root))
+    rows.sort(key=lambda item: item[0]["last_modified_time"] or "", reverse=True)
     if not ids:
-        return [AgySession(rows[0])] if rows else []
+        return [AgySession(rows[0][0], rows[0][1])] if rows else []
     out = []
     for s in ids:
-        hit = [r for r in rows if r["conversation_id"].startswith(s)]
+        hit = [(r, root) for r, root in rows if r["conversation_id"].startswith(s)]
         if len(hit) != 1:
             sys.exit(f"agy: conversation '{s}' matched {len(hit)} for {cwd}")
-        out.append(AgySession(hit[0]))
+        out.append(AgySession(hit[0][0], hit[0][1]))
     return out
 
 
 def from_path(path):
-    cid = os.path.basename(path)[:-3]
-    rows = summaries("conversation_id = ?", (cid,))
-    return AgySession(rows[0] if rows else {"conversation_id": cid, "title": ""})
+    p = os.path.abspath(path)
+    root, db_path = ROOT, None
+    if p.endswith(".db"):
+        cid = os.path.basename(p)[:-3]
+        parent = os.path.dirname(p)
+        if os.path.basename(parent) == "conversations":
+            root = os.path.dirname(parent)
+        db_path = p
+    elif "/brain/" in p:
+        prefix, rest = p.split("/brain/", 1)
+        root = prefix
+        cid = rest.split("/", 1)[0]
+    else:
+        cid = os.path.splitext(os.path.basename(p))[0]
+    rows = summaries("conversation_id = ?", (cid,), root=root)
+    return AgySession(rows[0] if rows else {"conversation_id": cid, "title": ""}, root=root, db_path=db_path)
 
 
 def gens(path):
@@ -122,9 +174,10 @@ def gens(path):
 class AgySession(Session):
     runtime = "Antigravity"
 
-    def __init__(self, row):
+    def __init__(self, row, root=ROOT, db_path=None):
         cid = row["conversation_id"]
-        super().__init__(cid, os.path.join(ROOT, "conversations", cid + ".db"))
+        self.root = root
+        super().__init__(cid, db_path or os.path.join(root, "conversations", cid + ".db"))
         self.title = row["title"]
 
     def meta(self):
@@ -180,8 +233,8 @@ class AgySession(Session):
 
     def subagents(self):
         out = []
-        for r in summaries("parent_conversation_id = ?", (self.id,)):
-            path = os.path.join(ROOT, "conversations", r["conversation_id"] + ".db")
+        for r in summaries("parent_conversation_id = ?", (self.id,), root=self.root):
+            path = os.path.join(self.root, "conversations", r["conversation_id"] + ".db")
             if not os.path.exists(path):
                 continue
             g = gens(path)

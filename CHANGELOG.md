@@ -22,6 +22,7 @@
 
 ### Fixed
 
+- **self-improve agy 适配器数据目录发现与 `@` 路径匹配**：`scripts/runtimes/agy.py` 不再硬编码 `~/.gemini/antigravity`，新增 `roots()` 自动发现 `$AGY_HOME`、`~/.gemini/antigravity`、`~/.gemini/antigravity-cli` 及 `~/.agy*/.gemini/antigravity*` profile 目录（兼容 `$HOME` 指向 `.agy*` 时向上发现父级主目录），`from_path()` 从传入的 `.db` 或 `brain/<cid>/...` 路径推导实际根目录与会话 DB（同步扩展 `runtimes/__init__.py` 自动识别 `brain/.../transcript*.jsonl`），且 `find()` 同时匹配字面 `@` 与 `%40` 两种 URI 编码，修复含 `@` 工作区路径与多 profile 下 `matched 0` 及打开 DB 失败问题（#75）。
 - **design-to-code 覆盖全部浮层模板、流体缩放补偿与复合控件陷阱**：Step 2 `visual-targets.mjs` 扩为覆盖每类浮层模板（表单/详情抽屉、确认弹窗、子弹窗、下拉框、悬停浮窗、吐司）与输入框聚焦态，Step 4 将全局比例漂移（丢弃原型流体单位/`zoom`）、浮层容器错配（抽屉/弹窗）和触发方式错配（`hover`/`click`）明确归为缺陷而非认可偏差；Fidelity checklist 补充复合输入框清除按钮/内层 `focus-visible:outline-none` 及同抽屉切页核验；Traps 新增流体缩放下 Radix 弹层 `zoom` 坐标补偿与自定义前缀工具类被 `tailwind-merge` 剔除两项避坑规则（#78）。
 - **self-improve agy 退出码误报**：`runtimes/agy.py` 改为仅在命令输出分隔行（`Command output:` / `Output:` / `Stdout:`）之前的状态头按行匹配 `(?:The c|C)ommand exited with code <n>`，兼容 CLI 与 IDE 格式，不再因 `stdout` 或文件正文包含历史报错文本误标 `ERROR`（#69）。
 - **addyspec `quick` 文档提交暂存范围**：`references/quick.md` 保持第 3 步纯代码提交不变，改为在第 5 步 `docs(quick)` 提交中明确一并暂存已更新的项目约定日志（如 `CHANGELOG.md`、`PROMPTS.md`），对齐 `setup-rules` 文档/日志合并提交约定并保留干净代码回滚（#60）。
