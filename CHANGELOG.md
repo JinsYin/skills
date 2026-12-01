@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **design-to-code 自定义字号与 `.visual-check/` 忽略规则**：`references/design-md-mapping.md` 第 6 节补充将自定义 `fontSize` 与 `boxShadow` 键经 `extendTailwindMerge` 注册进 `cn()`，避免默认 `twMerge` 将未知 `text-*`/`shadow-*` 误判为颜色类而丢弃配对颜色类；`SKILL.md` Step 4 要求在 `.gitignore` 与 linter 配置中同时忽略 `.visual-check/`，避免扁平 `eslint.config.*` 扫描构建产物触发 OOM（#50）。
+
 ## [v1.0.0] - 2026-11-30
 
 ### Added
