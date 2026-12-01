@@ -1,6 +1,6 @@
 ---
 name: devops-best-practices
-description: "Local dev env and delivery chain rules and playbooks: Dockerfile, docker-compose.yml, process-compose.yml, Drone .drone.yml (Kaniko, direct K8s deploy), Kubernetes manifests (Nginx Ingress, Kustomize + Helm parity), and deploy/README.md facts. Use when editing or reviewing these files; adding database, cache, MQ, or runnable process; backfilling missing dev env; planning or running delivery phase (containerize, CI, K8s deploy, release); adding module, port, env var, config key, or secret to project with delivery files; or debugging env-only failures (stale deployed image, UID/TZ/ENTRYPOINT drift) — even if no file named."
+description: "Local dev env and delivery chain rules and playbooks: Dockerfile, nginx.conf, docker-compose.yml, process-compose.yml, Drone .drone.yml (Kaniko, direct K8s deploy), Kubernetes manifests (Nginx Ingress, Kustomize + Helm parity), and deploy/README.md facts. Use when editing or reviewing these files; hardening frontend Nginx or Ingress against slow-HTTP or missing security headers; adding database, cache, MQ, or runnable process; backfilling missing dev env; planning or running delivery phase (containerize, CI, K8s deploy, release); adding module, port, env var, config key, or secret to project with delivery files; or debugging env-only failures (stale deployed image, UID/TZ/ENTRYPOINT drift) — even if no file named."
 license: MIT
 metadata:
   author: JinsYin
@@ -9,7 +9,7 @@ metadata:
 
 # DevOps Best Practices
 
-Containerization, local dev env, CI, and Kubernetes delivery rules: 34 rules across 6 categories ordered by **consequence of violation**, plus 3 playbooks.
+Containerization, local dev env, CI, and Kubernetes delivery rules: 35 rules across 6 categories ordered by **consequence of violation**, plus 3 playbooks.
 
 ## How to use this skill
 
@@ -25,6 +25,7 @@ Route by **what you are changing**:
 | Task | Read first |
 |---|---|
 | Editing `Dockerfile` | `image-*` |
+| Editing frontend `nginx.conf` | `image-nonroot-explicit-uid`, `image-nginx-http-hardening` |
 | Editing `docker-compose.yml` | `compose-*` |
 | Editing `process-compose.yml` | `proc-*` |
 | Editing CI pipeline (`.drone.yml` / Kaniko) | `ci-*`, `secret-ci-from-store-only` |
@@ -59,6 +60,7 @@ Ops config passes locally, fails in another environment with symptoms far from r
 5. Prod uses deterministic tags (never `latest`) aligned with CI single-source tag strategy (`ci-tag-strategy-single-source`, `deploy-no-latest-in-prod`).
 6. Every `docker-compose.yml` env var uses `${VAR:-default}` (never `:?`); `process-compose -u .process-compose.sock up -D` sole start command, `*.sock` gitignored (`compose-parameterize-env`, `proc-deps-via-compose-wait`, `proc-uds-socket-path`).
 7. Templates hold `CHANGE_ME` placeholders only; real secrets stay gitignored or in CI `from_secret` (`secret-*`).
+8. Frontend `nginx.conf` sets slow-HTTP timeouts (`keepalive_time`, `client_header_timeout`, `client_body_timeout`), `server_tokens off`, and repeats security `add_header` directives inside every `location` defining `Cache-Control` (`image-nginx-http-hardening`).
 
 ## Categories and impact
 
@@ -66,7 +68,7 @@ Graded by **consequence of violation** and distance from root cause: CRITICAL = 
 
 | Priority | Category | Impact | Prefix | Rules |
 |---|---|---|---|---|
-| 1 | Image build | CRITICAL | `image-` | 7 |
+| 1 | Image build | CRITICAL | `image-` | 8 |
 | 2 | Deployment manifests | CRITICAL | `deploy-` | 7 |
 | 3 | Secrets & config | CRITICAL | `secret-` | 3 |
 | 4 | Local dependencies | HIGH | `compose-` | 4 |
@@ -82,6 +84,7 @@ Graded by **consequence of violation** and distance from root cause: CRITICAL = 
 - `image-entrypoint-exec-form-env` — Exec-form `ENTRYPOINT` skips shell expansion; wrap in K8s `command`/`args` when injecting `$JAVA_OPTS`
 - `image-layer-cache-manifest-first` — COPY dependency manifests and install in strict lockfile mode before source
 - `image-multistage-split` — Split builder and runner stages; keep compilers, source, private credentials out of prod images
+- `image-nginx-http-hardening` — Frontend `nginx.conf` slow-HTTP timeouts (`keepalive_time`), `server_tokens off`, SPA-safe security headers, and `add_header` repetition inside child `location`s
 - `image-nonroot-explicit-uid` — Non-root numeric `USER 1000:1000`; reuse `node` or remove pre-existing UID 1000; disable port redirects in non-root Nginx
 - `image-tz-explicit` — Explicit `ENV TZ` on built-in `tzdata` base image; zero OS downloads in air-gapped CI
 

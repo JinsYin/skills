@@ -17,6 +17,12 @@ Omitting `spec.ingressClassName` or using deprecated `kubernetes.io/ingress.clas
 - **Rules and backend** — explicit `host`, `<path>`, `pathType: Prefix` (or `Exact` when needed), numeric `backend.service.port.number` matching target Service `port`.
 - **Kustomize and Helm dual-track** — omit env `metadata.namespace` in `k8s/base/ingress.yaml` (`overlays/<env>/kustomization.yaml` injects `namespace:`), patch per-env `host` in overlays (`deploy-base-overlay-diff-only`); render `metadata.namespace` and `spec.rules` from `values-<env>.yaml` in Helm (`deploy-kustomize-helm-parity`).
 
+**Hardening & gateway boundary:**
+
+- **Anti-Slowloris standard annotations** — set `nginx.ingress.kubernetes.io/limit-connections` (e.g. `"50"`), `proxy-connect-timeout` (`"10"`), and `proxy-send-timeout` (`"30"`) identically in Kustomize and Helm; keep `proxy-body-size` and `proxy-read-timeout` sized for legitimate uploads and streaming downloads.
+- **Controller ConfigMap vs. snippets** — `client-header-timeout`, `client-body-timeout`, and `keep-alive` live in the Nginx Ingress Controller global `ConfigMap`; avoid `configuration-snippet` (frequently disabled on CCE/hardened clusters).
+- **Upstream LB boundary** — when an upstream cloud LB (e.g. public ELB) terminates HTTPS/TCP before Ingress, edge slow-HTTP timeouts, TLS cipher suites, and LB `Server` headers must be changed on the LB itself alongside cluster hardening.
+
 **Wrong** — legacy annotation, unrequested `spec.tls`, hardcoded env namespace in Kustomize base:
 
 ```yaml
