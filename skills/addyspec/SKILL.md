@@ -1,22 +1,27 @@
 ---
 name: addyspec
-description: "Run addyosmani/agent-skills slash commands and local commands as subcommands: /addyspec <spec|plan|build|quick|fast|test|debug|review|code-simplify|ship|constraints|a11y|webperf> [args]."
+description: "Run addyosmani/agent-skills slash commands and local commands as subcommands: /addyspec <spec|plan|build|quick|fast|test|debug|review|code-simplify|ship|constraints|a11y|webperf> [args]; no subcommand passes through to using-agent-skills."
 disable-model-invocation: true
-argument-hint: "<command> [args]"
+argument-hint: "[command] [args]"
 ---
 
 # addyspec
 
-`/addyspec <command> [args]` = [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) `/<command> [args]` + local commands. `npx skills add` installs only that pack's skills; this skill vendors its commands and personas.
+`/addyspec [command] [args]` = [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) `/<command> [args]` + local commands; no subcommand passes through to `using-agent-skills`. `npx skills add` installs only that pack's skills; this skill vendors its commands and personas.
 
 Snapshot: upstream `e997ac5` (2026-11-23).
 
 ## Dispatch
 
-1. Split args: first word = command, rest = command's `$ARGUMENTS` (`/addyspec build auto` → `build`, `$ARGUMENTS` = `auto`). `planning` (upstream Gemini name) = `plan`.
-2. Command missing or not in table → print table, ask user to pick.
-3. Every skill in row's Skills column (if any) installed (in your available skills)? Any missing → stop, name them, print `npx skills add addyosmani/agent-skills`.
-4. `local` row → read its `references/<command>.md` (if listed) and execute with `$ARGUMENTS`, else invoke row's skill directly with `$ARGUMENTS`; apply Supplements. Upstream row → read `references/commands/<command>.md`, execute as upstream `/<command>`, per Adapter and Supplements.
+1. Parse args:
+   - First word in table (`planning` = `plan`, upstream Gemini name) → command = row, rest = command's `$ARGUMENTS` (`/addyspec build auto` → `build`, `$ARGUMENTS` = `auto`).
+   - Single ASCII token not in table (e.g. `bluid`, `help`) → print table, ask user to pick, stop.
+   - Empty or free-form prompt (e.g. `/addyspec`, `/addyspec add dark mode`, non-ASCII text) → pass-through to `using-agent-skills` with original args unchanged.
+2. Every required skill (row's Skills column if any, or `using-agent-skills` on pass-through) installed (in your available skills)? Any missing → stop, name them, print `npx skills add addyosmani/agent-skills`.
+3. Execute:
+   - Pass-through → invoke `using-agent-skills` directly with original args unchanged.
+   - `local` row → read its `references/<command>.md` (if listed) and execute with `$ARGUMENTS`, else invoke row's skill directly with `$ARGUMENTS`; apply Supplements.
+   - Upstream row → read `references/commands/<command>.md`, execute as upstream `/<command>`, per Adapter and Supplements.
 
 | Command | Does | Skills | Personas |
 |---|---|---|---|
