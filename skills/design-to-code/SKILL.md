@@ -122,7 +122,7 @@ Bottom-up: primitives → shared components → one committed slice per page (do
 
 ### Step 4 — Verify
 
-Copy skill's `scripts/visual-check.mjs` to `<app>/scripts/`, ignore `.visual-check/` in `.gitignore` and linter config (flat `eslint.config.*` skips `.gitignore` and scans/OOMs on built assets). Serve built app; `full` or `restyle` also serve prototype built into `.visual-check/`, never under `products/`.
+Copy skill's `scripts/visual-check.mjs` to `<app>/scripts/`, ignore `.visual-check/` in `.gitignore` and linter config (flat `eslint.config.*` doesn't read `.gitignore`; scans/OOMs on built assets). Serve built app; `full` or `restyle` also serve prototype built into `.visual-check/`, never under `products/`.
 
 1. `node scripts/visual-check.mjs smoke <appUrl>`: every class generates CSS, no console error, no horizontal overflow at 1280 and 1440. Fix or justify each finding. `lite` stops here
 2. `full`: `node scripts/visual-check.mjs diff <protoUrl> <appUrl>`, view diffs largest first, sort each: sanctioned → `progress.md`; defect → fix, measuring computed styles on that element only
