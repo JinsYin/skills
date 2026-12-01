@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- **self-improve agy 适配器调用归属、缓存 Token 与压缩统计**：`runtimes/agy.py` 改用结果步骤 `metadata.4.1` 中的真实 `call_id` 关联工具结果，避免 API 流中断导致 FIFO 队列永久错位误报其他工具出错；输入 Token 合并缓存命中项 `u.5`，并识别 `step_type=23` 上下文压缩事件。
 - **design-to-code `visual-check.mjs` `classCheck()` 完整选择器边界匹配**：改用 `(?<!\\)\.<sel>(?![\w\\-])` 正则校验替代裸 `css.includes()`，避免失效类名命中更长生成类名的前缀子串（如 `text-table-head` 误命中 `.text-table-header`）而在 `smoke` 中漏报（#52）。
 - **design-to-code 自定义字号与 `.visual-check/` 忽略规则**：`references/design-md-mapping.md` 第 6 节补充将自定义 `fontSize` 与 `boxShadow` 键经 `extendTailwindMerge` 注册进 `cn()`，避免默认 `twMerge` 将未知 `text-*`/`shadow-*` 误判为颜色类而丢弃配对颜色类；`SKILL.md` Step 4 要求在 `.gitignore` 与 linter 配置中同时忽略 `.visual-check/`，避免扁平 `eslint.config.*` 扫描构建产物触发 OOM（#50）。
 
