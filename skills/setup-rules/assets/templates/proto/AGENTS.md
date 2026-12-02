@@ -1,4 +1,4 @@
-# Prototype Conventions
+# Product Design Conventions
 
 ## Authoring
 
@@ -8,7 +8,7 @@
 
 ## Storage & Changelog
 
-- Store prototypes in `products/prototype/` and UI design artifacts in `products/design/`.
+- Store prototypes in `products/prototype/`, UI design artifacts in `products/design/`, and functional specs in `products/fspec/`.
 - Record and consolidate every addition or change to product prototype under `## [Unreleased]` in `products/prototype/CHANGELOG.md`, per Keep a Changelog; with several product lines, prefix each entry `**<Line>**：`. `fspec` cuts it to `## [V<n>] - <date>` (several lines: `[<Line> V<n>]`) when its V<n> goes active.
 - The `stitch-extract-design-md` skill MUST extract `DESIGN.md` from `products/prototype/` into `products/design/`, except in a `restyle` app (per `.design-to-code/progress.md`): its `DESIGN.md` is authored, never re-extracted; new looks are designed in it directly, and the prototype carries structure only.
 
@@ -21,4 +21,4 @@
 ## Handoff
 
 - Commit after prototype updates, `backfill-prototype`, `write-fspec`, or `stitch-extract-design-md`.
-- Exported deliverables (`DESIGN.md`, `fspec`) are delivered to master; keep master clean of prototype source files.
+- Keep `products/` (`prototype/`, `design/`, `fspec/`) on `proto` branch only; downstream skills read `.worktrees/proto/products/` directly, never copying to `master`.

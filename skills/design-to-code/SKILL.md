@@ -1,6 +1,6 @@
 ---
 name: design-to-code
-description: "Rebuild high-fidelity design or prototype (HTML, React JSX, Figma export, screenshots) as production React code. Stack/engineering rules → frontend-ui-best-practices; design system → products/design/DESIGN.md (restyle mode: one authored from style brief); structure/interaction → products/prototype/."
+description: "Rebuild high-fidelity design or prototype (HTML, React JSX, Figma export, screenshots) as production React code. Stack/engineering rules → frontend-ui-best-practices; design system → proto branch products/design/DESIGN.md (restyle mode: one authored from style brief); structure/interaction → products/prototype/."
 argument-hint: "[full | lite | restyle [style brief]]"
 disable-model-invocation: true
 ---
@@ -20,14 +20,14 @@ Senior frontend engineer; ship design as production code:
 
 ## Authority
 
-Skill owns neither stack nor design system; wires their sources of truth together.
+Skill owns neither stack nor design system; wires their sources of truth together. Resolve `<products>` as `.worktrees/proto/products` when `.worktrees/proto/` exists (`proto` branch; `master` tracks no `products/`), else `products`.
 
 | Concern | Source of truth |
 |---|---|
 | Stack, deps, scaffold, project structure, module docs | `frontend-ui-best-practices` |
-| Design system: palette, type, radii, spacing, elevation, shape language, component specs | `products/design/DESIGN.md` |
-| Page structure, layout, copy, interaction flow, state transitions | `products/prototype/` |
-| States/preconditions prototype leaves undrawn: loading, empty, error, no-permission, disabled | `products/fspec/<product>/CURRENT.md`: `状态与流转` and `前置条件` column; on conflict prototype and DESIGN.md win, drift goes to `fspec` |
+| Design system: palette, type, radii, spacing, elevation, shape language, component specs | `<products>/design/DESIGN.md` |
+| Page structure, layout, copy, interaction flow, state transitions | `<products>/prototype/` |
+| States/preconditions prototype leaves undrawn: loading, empty, error, no-permission, disabled | `<products>/fspec/<product>/CURRENT.md`: `状态与流转` and `前置条件` column; on conflict prototype and DESIGN.md win, drift goes to `fspec` |
 | Interface detail: validation timing, overlay state, destructive confirmation, pagination, date/number formats | `ui-ux-best-practices` |
 | Anything above conflicting with project | project's `CLAUDE.md` — wins |
 
@@ -70,7 +70,7 @@ Project exists → skip only after verifying settings; fill gaps first.
 
 ### Step 1 — Establish design tokens
 
-`restyle` takes branch C; else branch depends on whether `products/design/DESIGN.md` exists.
+`restyle` takes branch C; else branch depends on whether `<products>/design/DESIGN.md` exists.
 
 #### Branch A — DESIGN.md exists (preferred)
 
@@ -92,7 +92,7 @@ Suggest `stitch::extract-design-md` to produce DESIGN.md, then return to branch 
 
 1. Direction from style brief; none → pick from product positioning and users in `CURRENT.md`. State in one line, continue
 2. Author DESIGN.md in existing format: frontmatter `colors` / `typography` / `rounded` / `spacing`; prose for elevation, shape, min hit area, component specs, every state. One pass; components keep shadcn structure, differ via tokens unless brief demands more
-3. Replace `products/design/DESIGN.md` after one confirmation (git keeps old), commit, then run branch A steps 1–4 on it
+3. Replace `<products>/design/DESIGN.md` after one confirmation (git keeps old), commit (`git -C .worktrees/proto` on `proto` branch when proto worktree exists), then run branch A steps 1–4 on it
 
 #### All branches produce the same thing
 
@@ -122,7 +122,7 @@ Bottom-up: primitives → shared components → one committed slice per page (do
 
 ### Step 4 — Verify
 
-Copy skill's `scripts/visual-check.mjs` to `<app>/scripts/`, ignore `.visual-check/` in `.gitignore` and linter config (flat `eslint.config.*` doesn't read `.gitignore`; scans/OOMs on built assets). Serve built app; `full` or `restyle` also serve prototype built into `.visual-check/`, never under `products/`.
+Copy skill's `scripts/visual-check.mjs` to `<app>/scripts/`, ignore `.visual-check/` in `.gitignore` and linter config (flat `eslint.config.*` doesn't read `.gitignore`; scans/OOMs on built assets). Serve built app; `full` or `restyle` also serve prototype built into `.visual-check/`, never under `<products>/`.
 
 1. `node scripts/visual-check.mjs smoke <appUrl>`: every class generates CSS, no console error, no horizontal overflow at 1280 and 1440. Fix or justify each finding. `lite` stops here
 2. `full`: `node scripts/visual-check.mjs diff <protoUrl> <appUrl>`, view diffs largest first, sort each: sanctioned → `progress.md`; defect → fix, measuring computed styles on that element only. Treat global scale drift (fluid unit/`zoom` dropped for static `px`), wrong overlay kind (drawer vs dialog), and wrong trigger (`hover` vs `click`) as defects, never sanctioned
@@ -144,7 +144,7 @@ Copy skill's `scripts/visual-check.mjs` to `<app>/scripts/`, ignore `.visual-che
 
 Prototype changes after plans wired code:
 
-- Port only changes user names, default newest non-empty `products/prototype/CHANGELOG.md` section (several lines: this app's) minus entries backporting landed code. Skip Step 0, and Step 1 unless DESIGN.md changed
+- Port only changes user names, default newest non-empty `<products>/prototype/CHANGELOG.md` section (several lines: this app's) minus entries backporting landed code. Skip Step 0, and Step 1 unless DESIGN.md changed
 - Rewrite only visual layer: JSX structure, classes, variants, copy. Existing `src/api/` and `src/hooks/` files untouched; new page gets new mock twins
 - Report every binding new prototype orphans (e.g. removed field); never delete silently
 - Update `index.md` and `visual-targets.mjs` for changed pages; Step 4 runs `--only` them
@@ -216,32 +216,33 @@ export const listOrders: (q: OrderQuery) => Promise<Page<Order>> = mock.listOrde
 
 ## Where things live
 
-Config files and stylesheet dir follow baseline. Skill adds only `products/` inputs and where `src/` sits relative:
+Config files and stylesheet dir follow baseline. Skill adds only `<products>/` inputs and where `src/` sits relative:
 
 ```
 <repo>/
-├── products/
-│   ├── design/DESIGN.md    # design system — source of truth, read-only
-│   └── prototype/          # prototype — structure and interaction, read-only
-└── <app>/                  # the repo root itself in a single-package project;
-    │                       # apps/<name> or packages/<name> in a monorepo
-    ├── .design-to-code/    # index.md, progress.md — committed, reused on re-entry
-    ├── .visual-check/      # Step 4 dependencies, screenshots, report — git/linter ignored
-    ├── scripts/            # visual-check.mjs, visual-targets.mjs, visual-freeze.sh
+├── .worktrees/proto/products/      # proto branch (else <repo>/products/) — read-only inputs
+│   ├── design/DESIGN.md            # design system — source of truth
+│   ├── prototype/                  # prototype — structure and interaction
+│   └── fspec/<product>/CURRENT.md  # undrawn states & preconditions
+└── <app>/                          # the repo root itself in a single-package project;
+    │                               # apps/<name> or packages/<name> in a monorepo
+    ├── .design-to-code/            # index.md, progress.md — committed, reused on re-entry
+    ├── .visual-check/              # Step 4 dependencies, screenshots, report — git/linter ignored
+    ├── scripts/                    # visual-check.mjs, visual-targets.mjs, visual-freeze.sh
     └── src/
         ├── components/
-        │   ├── ui/         # library primitives
-        │   ├── common/     # shared components: pagination bar, status badge, …
-        │   └── <feature>/  # domain components
+        │   ├── ui/                 # library primitives
+        │   ├── common/             # shared components: pagination bar, status badge, …
+        │   └── <feature>/          # domain components
         ├── layouts/
         ├── pages/
         ├── hooks/
-        ├── api/            # data seam, one file per feature
-        ├── mocks/          # same-signature twins, deleted as each goes live
+        ├── api/                    # data seam, one file per feature
+        ├── mocks/                  # same-signature twins, deleted as each goes live
         └── types/
 ```
 
-`products/` is **input** — never write during port, except `restyle`'s confirmed DESIGN.md replacement. Wrong DESIGN.md value = design-system problem: regenerate with `stitch::extract-design-md`, or change only after user approval.
+`<products>/` is **input** (on `proto` branch, never copied to `master`) — never write during port, except `restyle`'s confirmed `DESIGN.md` replacement (committed to `proto`). Wrong DESIGN.md value = design-system problem: regenerate with `stitch::extract-design-md`, or change only after user approval.
 
 ## Fidelity checklist
 
@@ -308,7 +309,7 @@ Beyond `text-*` / `shadow-*` tokens (`references/design-md-mapping.md`), `cn()` 
 
 Deliver incrementally while continuing; don't wait for confirmation between steps.
 
-- Report mode (`restyle`: plus direction), whether `products/design/DESIGN.md` found, which Step 1 branch applies
+- Report mode (`restyle`: plus direction), whether `<products>/design/DESIGN.md` found, which Step 1 branch applies
 - After Step 0: "Scaffold ready. Continuing to establish the design tokens."
 - After Step 1: show three-column table — "Tokens are in. I used the recommended mapping; uncovered rows carry explicit assumptions." Branch B: "Tokens are in; I used prototype evidence for the colours and sizes."
 - After Step 2: "Inventory above. I used the recommended split and am starting with the primitives."

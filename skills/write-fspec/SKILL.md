@@ -1,6 +1,6 @@
 ---
 name: write-fspec
-description: "Derive the 功能规格说明书 (functional spec) from the product prototype and keep it versioned under products/fspec/: Flyway-style V files plus a merged CURRENT.md. Use when a prototype is finalized, changed or backfilled, when a draft V is confirmed or CURRENT.md lags, or when the user mentions 功能规格, 功能规格说明书 or fspec. Not for the feature spec (.scratch/*/spec.md) or DESIGN.md."
+description: "Derive the 功能规格说明书 (functional spec) from the product prototype and keep it versioned under products/fspec/ (proto branch): Flyway-style V files plus a merged CURRENT.md. Use when a prototype is finalized, changed or backfilled, when a draft V is confirmed or CURRENT.md lags, or when the user mentions 功能规格, 功能规格说明书 or fspec. Not for the feature spec (.scratch/*/spec.md) or DESIGN.md."
 argument-hint: "[<prototype>]"
 allowed-tools:
   - Read
@@ -21,12 +21,14 @@ Codex: `$ARGUMENTS` = text after command. No interactive picker → print number
 ## Layout
 
 ```
-products/fspec/
+<products>/fspec/
 └── <line>/              # one V chain per product line, numbered independently
     ├── CURRENT.md       # merged current state, written only by step 6
     ├── V1__baseline.md  # full baseline
     └── V2__<slug>.md    # deltas
 ```
+
+Resolve `<products>`: `.worktrees/proto/products` when `.worktrees/proto/` exists (all `git` ops run via `git -C .worktrees/proto` with `products/...` paths), else `products`.
 
 History needs deltas; consumers need full current state. Handing V1 + V2 to builder makes it draw V1 fields V2 already renamed, hence two tracks.
 
@@ -41,21 +43,21 @@ History needs deltas; consumers need full current state. Handing V1 + V2 to buil
 1. Only step 6 writes `CURRENT.md`; hand edit desyncs tracks, lost on next merge.
 2. `active` V is frozen: changed requirement becomes next V. Only `draft` is edited.
 3. Every locator resolves against `CURRENT.md` (`ADD`: must not exist). Unresolved → stop, ask; guess leaves phantom page nobody notices.
-4. Write what exists and how it behaves. No hex, px, fonts or spacing: visuals live in `products/design/DESIGN.md`. No internal codenames or service names: use outward terms in project `CLAUDE.md`; builders copy text verbatim.
+4. Write what exists and how it behaves. No hex, px, fonts or spacing: visuals live in `<products>/design/DESIGN.md`. No internal codenames or service names: use outward terms in project `CLAUDE.md`; builders copy text verbatim.
 
 ## Workflow
 
-`$ARGUMENTS`: optional prototype path, default `products/prototype/` per Design convention; `<prototype>` below means it.
+`$ARGUMENTS`: optional prototype path, default `<products>/prototype/` per Design convention; `<prototype>` below means it.
 
 **1. Locate.**
-- `products/specs/` without `products/fspec/` = legacy product-spec layout: propose `git mv products/specs products/fspec`, stop until confirmed.
+- `<products>/specs/` without `<products>/fspec/` = legacy product-spec layout: propose `git mv products/specs products/fspec` (in `.worktrees/proto` when used), stop until confirmed.
 - Product line: one dir → it; several, none named → ask; none → derive from prototype's app dirs, ask when ambiguous.
 - No `V1__baseline.md` → baseline mode. Latest V `draft` → resume it at step 4. Else change mode, next version N+1.
 
 **2. Gather evidence** before asking anything:
-- Prototype. Baseline: all of `<prototype>`. Change: `git log -1 --format=%H -- products/fspec/<line>/V<N>__*.md`, then `git diff <hash> -- <prototype>` (includes uncommitted work) with this line's `## [Unreleased]` entries in `<prototype>/CHANGELOG.md`. Backfilled frontend drift in that range belongs to this V. Empty diff → report nothing to record, stop.
+- Prototype. Baseline: all of `<prototype>`. Change: `git log -1 --format=%H -- products/fspec/<line>/V<N>__*.md`, then `git diff <hash> -- <prototype-rel>` (includes uncommitted work; strip `.worktrees/proto/` prefix under `git -C .worktrees/proto`) with this line's `## [Unreleased]` entries in `<prototype>/CHANGELOG.md`. Backfilled frontend drift in that range belongs to this V. Empty diff → report nothing to record, stop.
 - `CURRENT.md` (change mode): current state; read it instead of replaying V chain.
-- Feature spec (`.scratch/*/spec.md`), if user names one: 动机 and Out of Scope (→ 明确不做).
+- Feature spec (`.scratch/*/spec.md` or `docs/superpowers/specs/*.SPEC.md` in main repo), if user names one: 动机 and Out of Scope (→ 明确不做).
 - Project `CLAUDE.md`: outward terms, banned codenames.
 
 Reuse page ids from prototype or code (`apps`, `complianceStats`), never invent: only hard anchor between spec and implementation.

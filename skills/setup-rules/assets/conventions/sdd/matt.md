@@ -13,9 +13,9 @@
 - No UI: `/to-spec` → `/to-tickets <spec>`.
 - Start every step in fresh session. `/re-spec <spec>` may instead run in resumed `/to-spec` session when spec reasoning lives only there.
 - `/to-spec`: record agreed test seams under Testing Decisions.
-- Product prototype means `products/prototype/` per Design, never `/prototype`.
+- Product prototype means `.worktrees/proto/products/prototype/` per Design, never `/prototype`.
 - After each step, commit; with spec, also append spec comment: step, artifact path, commit. Spec body plus comments are the only handoff across sessions.
-- `/to-tickets` after `/design-to-code`: UI exists, so tickets cover backend, mock→live and guards only; acceptance cites `products/fspec/` locators and a passing `scripts/visual-freeze.sh`.
+- `/to-tickets` after `/design-to-code`: UI exists, so tickets cover backend, mock→live and guards only; acceptance cites `proto` branch `products/fspec/` locators and a passing `scripts/visual-freeze.sh`.
 - End each step by naming next command.
 
 ### Implement

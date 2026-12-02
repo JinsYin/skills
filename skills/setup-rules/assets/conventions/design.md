@@ -3,8 +3,8 @@
 
 ### Workspaces & Pipeline
 
-- Prototypes and UI drafts live in `.worktrees/proto` on the `proto` branch; master tracks only exported design deliverables (`products/design/DESIGN.md`) and never prototype source files.
-- Missing prototype worktree → `git worktree add .worktrees/proto proto` (create with `-b proto` if missing); copy `assets/templates/proto/AGENTS.md` to `.worktrees/proto/products/prototype/AGENTS.md` and commit to `proto`.
+- Prototypes, UI design artifacts, and fspecs (`products/prototype/`, `products/design/`, `products/fspec/`) live in `.worktrees/proto` on `proto` branch; `master` tracks no `products/` files.
+- Missing proto worktree → `git worktree add .worktrees/proto proto` (create with `-b proto` if missing); copy `assets/templates/proto/AGENTS.md` to `.worktrees/proto/products/AGENTS.md` and commit to `proto`.
 - A new page, or a look `DESIGN.md` lacks, goes prototype in `.worktrees/proto` → `write-fspec` → `re-spec` (feature spec exists) → `DESIGN.md` → `design-to-code`; any other UI change goes straight into code, leaving prototype and `fspec` untouched until backfilled.
 - Backfill with `backfill-prototype`: everything landed frontend shows and prototype lacks, in one pass, then run that chain. Before new page or look, backfill first, so one `fspec` V records both.
 

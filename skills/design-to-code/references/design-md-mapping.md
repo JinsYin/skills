@@ -1,6 +1,6 @@
 # Mapping DESIGN.md onto library tokens
 
-`products/design/DESIGN.md` (from `stitch::extract-design-md`) has **hex palette named by role**; component library has **slot-named CSS variables holding HSL triplets**. Names collide: DESIGN.md `secondary` saturated, library's is pale secondary-button background. Name-only mapping → button becomes solid slab.
+`<products>/design/DESIGN.md` (`.worktrees/proto/products/` when proto worktree exists; from `stitch::extract-design-md`) has **hex palette named by role**; component library has **slot-named CSS variables holding HSL triplets**. Names collide: DESIGN.md `secondary` saturated, library's is pale secondary-button background. Name-only mapping → button becomes solid slab.
 
 Keys follow Material Design 3 colour roles, but projects add non-M3 keys (`success`, `warning`, `focus-ring`, `error-action`, `accent-*`, `chart-*`). **Do not assume standard M3** or drop keys absent from table; see section 3.
 

@@ -45,7 +45,7 @@ Ask Round 2 only for triggered branches:
 
 **2. Review & Ask.** Present compact digest from `inspect`:
 - Installed conventions (plus preserved `custom_h2_sections`), adapters, Superpowers bundles, sensitive-access state, and `drift`.
-- Inferred `suggestions` (conventions hinted by `skills-lock.json`/paths, Superpowers bundles for existing `.<tool>/`, legacy sensitive migration, missing/outdated `~/` shim, DevOps deploy targets, skills-lock worktree sync).
+- Inferred `suggestions` (conventions hinted by `skills-lock.json`/paths, Superpowers bundles for existing `.<tool>/`, legacy proto template path, legacy sensitive migration, missing/outdated `~/` shim, DevOps deploy targets, skills-lock worktree sync).
 - Remaining unselected catalog items.
 
 Ask how user wants to proceed: refresh installed only, apply suggested additions + refresh, or customize (add/remove conventions, adapters, sensitive targets, Git tracking). Clarify ambiguous custom items before planning.

@@ -21,7 +21,7 @@ Codex: `$ARGUMENTS` = text after command. No interactive picker → print number
 ## Rules
 
 1. Active fspec V is truth for what UI shows and how it behaves; spec keeps everything fspec cannot say: problem, motivation, backend, data, API, test seams.
-2. Spec stays at story and decision level. Cite fspec, never copy its tables: one line in Further Notes (superpowers: closest notes section) `界面细节以 products/fspec/<line>/CURRENT.md 为准（V<n>）`. Duplicated detail drifts.
+2. Spec stays at story and decision level. Cite fspec, never copy its tables: one line in Further Notes (superpowers: closest notes section) `界面细节以 proto 分支 products/fspec/<line>/CURRENT.md 为准（V<n>）`. Duplicated detail drifts.
 3. Use fspec 术语表 terms verbatim; rename every old term in spec.
 4. Touch only what V changes for this feature. V rows marked backfill (`回补`), or unrelated to spec's feature, stay out of spec.
 5. Testing Decisions stay byte-identical: test seams were agreed with user. New behavior no seam covers → suggest in reply, don't block on it.
@@ -35,13 +35,13 @@ Codex: `$ARGUMENTS` = text after command. No interactive picker → print number
 | matt GitHub | `gh issue view <n> --comments` | `gh issue edit <n> --body-file <tmp>` | `gh issue comment <n>` |
 | superpowers | `docs/superpowers/specs/<milestone>-<topic>.SPEC.md` | edit file | none; commit carries it |
 
-Revision record body: `re-spec：依据 products/fspec/<line>/V<n>__<slug>.md 修订 <sections>`.
+Revision record body: `re-spec：依据 proto 分支 products/fspec/<line>/V<n>__<slug>.md 修订 <sections>`.
 
 ## Workflow
 
 **1. Locate spec.** `$ARGUMENTS` path, issue number or URL. None → candidates from spec forms above whose feature matches recent fspec V; one → use it, several → ask.
 
-**2. Pick V.** `$ARGUMENTS` V path wins. Else per line in `products/fspec/`: newest V committed after spec's last change (`git log -1 --format=%ct` on each; GitHub spec: last revision comment time, else creation time).
+**2. Pick V.** Resolve fspec dir: `.worktrees/proto/products/fspec/` when `.worktrees/proto/` exists, else `products/fspec/`. `$ARGUMENTS` V path wins. Else per line in fspec dir: newest V committed after spec's last change (`git log -1 --format=%ct` — via `git -C .worktrees/proto` on `products/fspec/...` when proto worktree exists, main repo for local spec; GitHub spec: last revision comment time, else creation time).
 - Newest such V `status: draft` → stop: confirm it with `/write-fspec` first.
 - None → report "spec 已与 fspec 对齐", stop.
 

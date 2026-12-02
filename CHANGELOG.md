@@ -16,6 +16,10 @@
 
 ### Changed
 
+- **统一 `design` / 原型 / `fspec` 至 `proto` 分支与 `.worktrees/proto/products/`**：
+  - `setup-rules`：`design.md` 与 `assets/templates/proto/AGENTS.md`（标题更新为 `# Product Design Conventions`）规定 `products/prototype/`、`products/design/`、`products/fspec/` 统一仅保存在 `proto` 分支（`.worktrees/proto/`），取消向 `master` 导出 `DESIGN.md` 与 `fspec`；`proto_template.target` 由 `.worktrees/proto/products/prototype/AGENTS.md` 迁移至 `.worktrees/proto/products/AGENTS.md`，`setup_rules.py` 新增旧路径 `legacy_target` 检测与清理建议/警告；`matt.md` 同步改为引用 `.worktrees/proto/products/prototype/` 及 `proto` 分支 `products/fspec/` locator。
+  - `write-fspec`、`re-spec`、`design-to-code`、`backfill-prototype`：统一通过 `<products>`（存在 `.worktrees/proto/` 时解析为 `.worktrees/proto/products`，否则回退 `products`）读写设计输入；跨 worktree 的 Git 历史查询、迁移与 `restyle` 的 `DESIGN.md` 提交明确通过 `git -C .worktrees/proto` 在 `proto` 分支执行；`re-spec` 写入 feature spec 与修订记录的引用统一标明 `proto 分支 products/fspec/...`。
+
 - **addyspec 无子命令透传 `using-agent-skills`**：`SKILL.md` 将 `argument-hint` 调整为 `[command] [args]` 并更新 `description`、引言与 `Dispatch` 分发逻辑——空参数（裸调 `/addyspec`）或自然语言提示（多词或含非 ASCII 文本）原样透传参数调用 `using-agent-skills`（同样前置校验已安装）；仅当整个输入为表中未定义的单个 ASCII token（如 `bluid`、`help`）时打印命令表并让用户选择。
 
 - **addyspec `debug` 修复前先确认方案**：`SKILL.md` 的 `Dispatch` 第 4 步恢复 `local` 行遵循 `Supplements` 并将 `Supplements` 范围扩展至全部命令，新增 `debug` 补充规则——先汇报根因与修复选项，除非用户明确要求直接修复，否则等待确认后再修改文件或提交。

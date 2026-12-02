@@ -1,6 +1,6 @@
 ---
 name: backfill-prototype
-description: "Backfill landed frontend into product prototype (products/prototype/): compare every page structurally, add what frontend shows and prototype lacks in one pass, log it under [Unreleased] in prototype CHANGELOG, then hand off to /write-fspec. Use when user says 回补原型 or backport, or before starting new page or look on app whose frontend was changed directly. Not for designing new pages (edit prototype directly) or porting prototype changes into code (design-to-code)."
+description: "Backfill landed frontend into product prototype (proto branch products/prototype/): compare every page structurally, add what frontend shows and prototype lacks in one pass, log it under [Unreleased] in prototype CHANGELOG, then hand off to /write-fspec. Use when user says 回补原型 or backport, or before starting new page or look on app whose frontend was changed directly. Not for designing new pages (edit prototype directly) or porting prototype changes into code (design-to-code)."
 argument-hint: "[<app>]"
 allowed-tools:
   - Read
@@ -20,7 +20,7 @@ Codex: `$ARGUMENTS` = text after command. No interactive picker → print number
 
 ## Rules
 
-1. Frontend is truth for what exists; prototype only follows. Write only under `products/prototype/`; frontend, `products/fspec/` and `products/design/` stay read-only.
+1. Frontend is truth for what exists; prototype only follows. Write only under `<products>/prototype/`; frontend, `<products>/fspec/` and `<products>/design/` stay read-only.
 2. Compare structure, never history. Git ranges miss drift landed before last prototype commit; read both sides in full for every page.
 3. Backfill what user sees: pages, nav entries, blocks and their order, fields and table columns, filters, actions, overlays, copy, enum labels, drawn states. Skip what prototype never carries:
    - Data and wiring: `src/api/`, `src/hooks/`, `src/mocks/`, sample row values.
@@ -33,7 +33,7 @@ Codex: `$ARGUMENTS` = text after command. No interactive picker → print number
 ## Workflow
 
 **1. Locate.**
-- Prototype: `.worktrees/proto/products/prototype/` if worktree exists, else `products/prototype/`; product lines = its app dirs (`console/`, `portal/`).
+- Products root `<products>`: `.worktrees/proto/products` if proto worktree exists, else `products`; prototype = `<products>/prototype/`, product lines = its app dirs (`console/`, `portal/`).
 - App: `$ARGUMENTS` if given; else dirs with `.design-to-code/` (repo root, `apps/*`, `packages/*`). Several → backfill each to its line, matched by `.design-to-code/index.md` or name; none → ask for frontend path.
 - Read project `CLAUDE.md` for outward terms and banned codenames: frontend copy using a codename → backfill outward term, report it.
 
@@ -45,6 +45,6 @@ Codex: `$ARGUMENTS` = text after command. No interactive picker → print number
 
 **5. Ask** every `ask` row in one round. Yes → remove from prototype, log under `### Removed`. No answer (unattended) → leave untouched, list in report.
 
-**6. Log** under `## [Unreleased]` in `products/prototype/CHANGELOG.md` (Keep a Changelog; create file with that heading if missing), in `### Added` / `### Changed` / `### Removed`. Start each entry `回补已上线前端：`, so `design-to-code` re-entry skips it as already landed. Several lines sharing file: prefix `**<Line>**：` before it (`**Console**：回补已上线前端：…`).
+**6. Log** under `## [Unreleased]` in `<products>/prototype/CHANGELOG.md` (Keep a Changelog; create file with that heading if missing), in `### Added` / `### Changed` / `### Removed`. Start each entry `回补已上线前端：`, so `design-to-code` re-entry skips it as already landed. Several lines sharing file: prefix `**<Line>**：` before it (`**Console**：回补已上线前端：…`).
 
-**7. Report** per line: backfilled rows, skipped rows with reason, `fspec` 前置条件 material, open `ask` rows. End with next command: `/write-fspec products/prototype/`; forward 1→2 feature → iterate prototype first, `write-fspec` records both in one V.
+**7. Report** per line: backfilled rows, skipped rows with reason, `fspec` 前置条件 material, open `ask` rows. End with next command: `/write-fspec` (pass `<products>/prototype/` only if non-default); forward 1→2 feature → iterate prototype first, `write-fspec` records both in one V.

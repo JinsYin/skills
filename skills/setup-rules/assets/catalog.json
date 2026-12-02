@@ -17,7 +17,7 @@
       "required": false,
       "source": "assets/conventions/design.md",
       "heading": "## Design",
-      "summary": "Prototype worktree (.worktrees/proto), fspec/DESIGN.md pipeline, Visual Freeze",
+      "summary": "Proto worktree (.worktrees/proto) for prototype/design/fspec, Visual Freeze",
       "hints": {
         "paths": [
           ".worktrees/proto",
@@ -196,7 +196,8 @@
   "proto_template": {
     "worktree": ".worktrees/proto",
     "source": "assets/templates/proto/AGENTS.md",
-    "target": ".worktrees/proto/products/prototype/AGENTS.md"
+    "target": ".worktrees/proto/products/AGENTS.md",
+    "legacy_target": ".worktrees/proto/products/prototype/AGENTS.md"
   },
   "sensitive_defaults": {
     "filenames": [

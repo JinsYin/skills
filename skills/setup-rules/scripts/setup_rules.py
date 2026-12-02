@@ -1234,6 +1234,8 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
     proto_cfg = catalog["proto_template"]
     proto_wt_exists = (root / proto_cfg["worktree"]).is_dir()
     proto_installed = (root / proto_cfg["target"]).is_file()
+    legacy_proto_target = proto_cfg.get("legacy_target")
+    legacy_proto_exists = bool(legacy_proto_target and (root / legacy_proto_target).is_file())
 
     sensitive_state = detect_sensitive_state(root, installed_convs, catalog)
     global_shim = inspect_global_shim(home)
@@ -1373,6 +1375,14 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
                         "summary": f"Install Superpowers subagents for `{tool}` (`.{tool}/` exists).",
                     }
                 )
+    if "design" in installed_convs and proto_wt_exists and legacy_proto_exists:
+        suggestions.append(
+            {
+                "kind": "remove_legacy_proto_template",
+                "path": legacy_proto_target,
+                "summary": f"Remove superseded `{legacy_proto_target}` (moved to `{proto_cfg['target']}`).",
+            }
+        )
     if sensitive_state["mode"] == "legacy":
         suggestions.append(
             {
@@ -1442,6 +1452,7 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
             "adapters": installed_adapters,
             "superpowers_bundles": installed_sp,
             "proto_template": proto_installed,
+            "legacy_proto_template": legacy_proto_exists,
             "sensitive": sensitive_state,
             "global_shim": global_shim,
         },
@@ -1683,6 +1694,17 @@ def build_plan(
     proto_cfg = catalog["proto_template"]
     if "design" in conventions and (root / proto_cfg["worktree"]).is_dir():
         plan_static_copy(proto_cfg["target"], SKILL_DIR / proto_cfg["source"], executable=False)
+        legacy_proto = proto_cfg.get("legacy_target")
+        requested_rm: Set[str] = set()
+        for rel_rm in cfg.get("remove_paths") or []:
+            try:
+                requested_rm.add(normalize_rel_path(rel_rm, "files"))
+            except ValueError:
+                pass
+        if legacy_proto and (root / legacy_proto).is_file() and legacy_proto not in requested_rm:
+            warnings.append(
+                f"Superseded `{legacy_proto}` still exists; move custom rules into `{proto_cfg['target']}` and remove the old file on `proto`."
+            )
 
     # 3. Single-pass .cursor/hooks.json (cursor_model_policy + sensitive_guard)
     has_cursor_model = "cursor_model_policy" in adapters
