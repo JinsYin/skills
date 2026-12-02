@@ -28,10 +28,10 @@
     },
     "setup-rules": {
       "source": "JinsYin/skills",
-      "commit": "9a0f7e0be51d7a5732dfa728db48b6559af4ee4a",
+      "commit": "0659a2943772dcf6610e4257d64ad3f8852650a3",
       "sourceType": "github",
       "skillPath": "skills/setup-rules/SKILL.md",
-      "computedHash": "31a618cbde4cd532f818d5181134ab79863367b5396cc709695850e02ef4e066"
+      "computedHash": "0a16c445492571023de37f3ad4f0c14d080a14214337394457f4bf86def16ece"
     },
     "skill-creator": {
       "source": "anthropics/skills",
