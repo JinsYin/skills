@@ -1,6 +1,6 @@
 ---
 name: devops-best-practices
-description: "Local dev env and delivery chain rules and playbooks: Dockerfile, nginx.conf, docker-compose.yml, process-compose.yml, Drone .drone.yml (Kaniko, direct K8s deploy), Kubernetes manifests (Nginx Ingress, Kustomize + Helm parity), and deploy/README.md facts. Use when editing or reviewing these files; hardening frontend Nginx or Ingress against slow-HTTP or missing security headers; adding database, cache, MQ, or runnable process; backfilling missing dev env; planning or running delivery phase (containerize, CI, K8s deploy, release); adding module, port, env var, config key, or secret to project with delivery files; or debugging env-only failures (stale deployed image, UID/TZ/ENTRYPOINT drift) — even if no file named."
+description: "Local dev env and delivery chain rules and playbooks: Dockerfile, nginx.conf, docker-compose.yml, process-compose.yml, Drone .drone.yml (Kaniko, direct K8s deploy), Kubernetes manifests (Nginx Ingress, Kustomize + Helm parity), and deploy/README.md facts. Use when editing or reviewing these files; hardening frontend Nginx or Ingress against slow-HTTP or missing security headers; triaging pre-launch SAST/DAST/SCA security scan reports (Corax, Mingjian/明鉴, ZAP, 漏扫/代码扫描/安全整改); adding database, cache, MQ, or runnable process; backfilling missing dev env; planning or running delivery phase (containerize, CI, K8s deploy, release); adding module, port, env var, config key, or secret to project with delivery files; or debugging env-only failures (stale deployed image, UID/TZ/ENTRYPOINT drift) — even if no file named."
 license: MIT
 metadata:
   author: JinsYin
@@ -9,7 +9,7 @@ metadata:
 
 # DevOps Best Practices
 
-Containerization, local dev env, CI, and Kubernetes delivery rules: 35 rules across 6 categories ordered by **consequence of violation**, plus 3 playbooks.
+Containerization, local dev env, CI, and Kubernetes delivery rules: 35 rules across 6 categories ordered by **consequence of violation**, plus 4 playbooks.
 
 ## How to use this skill
 
@@ -46,6 +46,7 @@ Read before acting, not only before editing file:
 | First task adding dependency or runnable process; project runs code but lacks `docker-compose.yml` or `process-compose.yml` | `references/dev-env.md` |
 | Delivery phase/spec (containerize, CI, deploy, release); new deployable module; any change to project already having delivery files | `references/delivery.md` |
 | Drone CI direct deploy to K8s without GitOps / Argo CD | `references/direct-deploy.md` |
+| Pre-launch SAST/DAST/SCA or website security scan report (Corax, Mingjian/明鉴, ZAP); release-gate triage or ops handoff | `references/security-scan.md` |
 
 Read project facts (registries, secret names, environments) from `deploy/README.md`; ask if missing, never invent.
 

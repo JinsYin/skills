@@ -8,11 +8,9 @@
 
 ### Added
 
-- **security-scan-remediation**：新增上线前代码与网站安全扫描整改技能（技术栈无关），覆盖 5 步闭环：核验报告非零计数与 `git ls-files` 扫描范围污染（生成 `git archive` 纯净重扫包）、执行生产依赖审计与可达性分诊（定向 override 修复运行时传递漏洞）、沿 `Client → Cloud LB/WAF → Cluster Ingress → Container/App` 归因责任层并交互确认权限与门禁边界、规避全局 `Clear-Site-Data` / `X-Frame-Options: DENY` / Nginx `add_header` 继承丢弃等应用破坏陷阱的安全加固，以及落盘含双端慢速探针、CCE Ingress Controller 参数、云 LB 运维移交清单与扫描异议说明的单源整改手册；同步更新 `README.md`（#74）。
-
 - **nestjs-best-practices HTTP 启动安全加固基线**：新增规则 `stack-http-hardening`（`HIGH`），规定在共享 HTTP 启动函数中禁用 Express `x-powered-by`、挂载零新增依赖的轻量 API 安全响应头中间件（允许 OAuth/SSO 跳转覆写 `Referrer-Policy: no-referrer`、仅在登出接口输出 `Clear-Site-Data`），并收紧 Node `http.Server` 慢速超时满足 `keepAliveTimeout < headersTimeout <= requestTimeout` 且同步将 `connectionsCheckingInterval` 压低至 `< headersTimeout`（`requestTimeout` 仅约束入站请求、不中断流式下载）；`stack-bootstrap`、`SKILL.md`（54 → 55 条）同步更新并重建 `AGENTS.md`（#73）。
 
-- **devops-best-practices 前端 Nginx 与 Ingress 安全加固基线**：新增规则 `image-nginx-http-hardening`（`CRITICAL`），覆盖前端容器 `nginx.conf` 防慢速攻击超时与 `keepalive_time` 硬上限、`server_tokens off`、适配 SPA 预览与样式的安全响应头基线（含严禁在 `/` 下发 `Clear-Site-Data`），以及子 `location` 声明 `Cache-Control` 吞掉 `server` 级 `add_header` 的静默陷阱；`deploy-ingress-nginx` 补充防慢速标准注解（`limit-connections` / `proxy-connect-timeout` / `proxy-send-timeout`）、Controller `ConfigMap` 与 `configuration-snippet` 禁用边界及上游云 LB 终结说明；同步更新 `SKILL.md` 并重建 `AGENTS.md`。
+- **devops-best-practices 安全加固基线与上线前安全扫描整改 Playbook**：新增规则 `image-nginx-http-hardening`（`CRITICAL`），覆盖前端容器 `nginx.conf` 防慢速攻击超时与 `keepalive_time` 硬上限、`server_tokens off`、适配 SPA 预览与样式的安全响应头基线（含严禁在 `/` 下发 `Clear-Site-Data`），以及子 `location` 声明 `Cache-Control` 吞掉 `server` 级 `add_header` 的静默陷阱；`deploy-ingress-nginx` 补充防慢速标准注解（`limit-connections` / `proxy-connect-timeout` / `proxy-send-timeout`）、Controller `ConfigMap` 与 `configuration-snippet` 禁用边界及上游云 LB 终结说明；新增第 4 个 Playbook `references/security-scan.md`（整合移除原独立 `security-scan-remediation` Skill），覆盖报告非零计数与 `git ls-files` 范围污染核验（`git archive` 纯净重扫包）、生产依赖审计 SCA 与窄范围 override、全链路 5 层归因与边界访谈、跨层联动安全加固（交叉引用前端 Nginx / Ingress / 后端规则去重）及单源运维移交手册（含双端 Python 慢速探针、`curl -sI` 检查、CCE ConfigMap 补丁、云 LB 移交清单与扫描异议）；同步更新 `SKILL.md`、`README.md` 并重建 `AGENTS.md`（#74）。
 
 ### Changed
 

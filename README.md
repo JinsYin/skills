@@ -14,8 +14,7 @@ npx skills@latest add jinsyin/skills
 | --- | --- |
 | `frontend-ui-best-practices` | 前端技术栈、项目结构与文档规范 |
 | `ui-ux-best-practices` | 后台管理界面 UI/UX 规范 |
-| `devops-best-practices` | DevOps 运维规范 |
-| `security-scan-remediation` | 上线前代码与网站安全扫描分诊、分层加固与运维移交 |
+| `devops-best-practices` | DevOps 运维规范与上线前安全扫描整改 |
 | `doc-style` | 文档编写规范 |
 | `spring-boot-best-practices` | Spring Boot 开发规范 |
 | `setup-rules` | 安装 Agent 约定与适配器配置 |
