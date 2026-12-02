@@ -4,7 +4,7 @@
 
 ### Language
 
-- Reply in Chinese while keeping AI terms untranslated.
+- Write every user-visible message in Chinese (including progress notes between tool calls and replies after compaction, regardless of English context), keeping AI terms untranslated.
 
 ### Safety
 
