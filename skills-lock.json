@@ -21,17 +21,17 @@
     },
     "self-improve": {
       "source": "jinsyin/skills",
-      "commit": "607ed94f978ff0b0ebf855827780f42112cd0390",
+      "commit": "9a0f7e0be51d7a5732dfa728db48b6559af4ee4a",
       "sourceType": "github",
       "skillPath": "skills/self-improve/SKILL.md",
-      "computedHash": "6ff815c934407d7c97e52915b84669fc221055828f11cabbccf38e3e044fc8fe"
+      "computedHash": "185b02e8a2315a2494fae0d1f4f53b04908f9ffb4f4f0903e75bac10ce6ae18f"
     },
     "setup-rules": {
       "source": "JinsYin/skills",
-      "commit": "6cf30494fd085403240f6671ea7ea282c65416e3",
+      "commit": "9a0f7e0be51d7a5732dfa728db48b6559af4ee4a",
       "sourceType": "github",
       "skillPath": "skills/setup-rules/SKILL.md",
-      "computedHash": "7ac5c9466b2923ed81e68c2aad35747f3419410e3769d19b851c7e9e3ca8d2a6"
+      "computedHash": "31a618cbde4cd532f818d5181134ab79863367b5396cc709695850e02ef4e066"
     },
     "skill-creator": {
       "source": "anthropics/skills",
