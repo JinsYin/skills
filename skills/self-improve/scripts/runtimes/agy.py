@@ -17,6 +17,7 @@ from .common import Session, clip, epoch, skill_reads, tool_key
 ROOT = os.path.expanduser("~/.gemini/antigravity")
 EXIT = re.compile(r"^[ \t]*(?:The c|C)ommand exited with code (-?\d+)\.?$", re.M)
 OUT = re.compile(r"\n[ \t]*(?:Command output|Output|Stdout):")
+TRUNC = re.compile(r"^The tool's output was truncated due to being too long\.[^\n]*\n(?:\r?\n)*(?:Here is a preview[^\n]*:\r?\n)?")
 # 已观察到的字段号（无官方 schema）：step_type 14 = 用户输入，15 = 模型回合（含工具调用），
 # 23 = 上下文压缩摘要（field 30.5），带 field 140 的 step = 工具结果（metadata field 4.1 含 call_id）
 USER, PLANNER, COMPACT = 14, 15, 23
@@ -158,14 +159,14 @@ def from_path(path):
 
 
 def gens(path):
-    """Model calls: (after_step_index, ts, model, in_tokens, out_tokens)."""
+    """Model calls: (after_step_index, model, in_tokens, out_tokens)."""
     out = []
     for (data,) in connect(path).execute("select data from gen_metadata order by idx"):
         g = one(data, 1, default=b"")
         kv = {text(one(e, 1)): text(one(e, 2)) for e in get(g, 20)}
         u = one(g, 4, default=b"")
         # u.2 为未命中缓存的输入 Token，u.5 为缓存命中输入 Token，合并后才是完整上下文 ctx
-        out.append((int(kv.get("last_step_index") or -1), epoch(one(g, 11, 1, default=0)),
+        out.append((int(kv.get("last_step_index") or -1),
                     text(one(g, 19)) or "unknown",
                     one(u, 2, default=0) + one(u, 5, default=0), one(u, 3, default=0)))
     return out
@@ -182,7 +183,7 @@ class AgySession(Session):
 
     def meta(self):
         pairs, last = collections.Counter(), ""
-        for _, _, model, _, _ in gens(self.path):
+        for _, model, _, _ in gens(self.path):
             # agy 不记录推理档位
             last = f"{model}/unknown"
             pairs[last] += 1
@@ -219,16 +220,17 @@ class AgySession(Session):
             elif st == COMPACT:
                 yield {"k": "compact", "text": text(one(p, 30, 5)) or "context compacted"}
             elif get(p, 140):
-                body = text(one(p, 140, 2, 1))
+                # 剥离 Antigravity 长输出截断提示头，避免报错预览与 [repeat-error] 聚合落到固定提示文案
+                body = TRUNC.sub("", text(one(p, 140, 2, 1)), 1)
                 # 优先取结果步骤 metadata.4.1 的真实 call_id，避免流中断或未执行调用让 FIFO 队列永久错位
                 cid = text(one(meta or b"", 4, 1)) or (pending.popleft()[0] if pending else f"s{idx}")
                 # 只检查命令输出分隔行之前的状态头，避免 stdout 或文件正文含历史退出码时误报 ERROR
                 m = EXIT.search(OUT.split(body, 1)[0])
                 yield {"k": "result", "id": cid, "body": body, "error": bool(err) or (m is not None and int(m.group(1)) != 0)}
-            for _, _, _, i, o in by_step.pop(idx, []):
+            for _, _, i, o in by_step.pop(idx, []):
                 yield {"k": "usage", "ctx": i, "out": o}
         for gs in by_step.values():
-            for _, _, _, i, o in gs:
+            for _, _, i, o in gs:
                 yield {"k": "usage", "ctx": i, "out": o}
 
     def subagents(self):
@@ -238,11 +240,17 @@ class AgySession(Session):
             if not os.path.exists(path):
                 continue
             g = gens(path)
-            ts = [x[1] for x in g if x[1]]
-            calls = sum(len(get(p or b"", 20, 7)) for (p,) in
-                        connect(path).execute("select step_payload from steps where step_type = ?", (PLANNER,)))
+            # gen_metadata.11 为单次调用耗时（Duration），并非时间戳；起止时间取自 steps.metadata
+            ts, calls = [], 0
+            for st, meta, p in connect(path).execute("select step_type, metadata, step_payload from steps"):
+                t = epoch(one(meta or b"", 1, 1, default=0), one(meta or b"", 1, 2, default=0))
+                if t:
+                    ts.append(t)
+                if st == PLANNER:
+                    calls += len(get(p or b"", 20, 7))
+            models = [x[1] for x in g if x[1] != "unknown"]
             out.append({"desc": r["title"] or r["conversation_id"], "type": r["agent_name"] or "subagent",
-                        "start": min(ts) if ts else None, "model": g[-1][2] if g else "unknown",
-                        "tokens": sum(x[3] + x[4] for x in g), "calls": calls,
+                        "start": min(ts) if ts else None, "model": models[-1] if models else "unknown",
+                        "tokens": sum(x[2] + x[3] for x in g), "calls": calls,
                         "wall": int((max(ts) - min(ts)).total_seconds()) if ts else 0})
         return out
