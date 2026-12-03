@@ -1,68 +1,68 @@
 {
-  "version": 2,
   "skills": {
     "caveman-commit": {
-      "source": "JuliusBrussee/caveman",
-      "sourceType": "github",
+      "computedHash": "2c1472fb59eedd3cfba0b6512dc470a00287343ade421db55c21a6fb52afbe86",
       "skillPath": "skills/caveman-commit/SKILL.md",
-      "computedHash": "2c1472fb59eedd3cfba0b6512dc470a00287343ade421db55c21a6fb52afbe86"
+      "source": "JuliusBrussee/caveman",
+      "sourceType": "github"
     },
     "caveman-compress": {
-      "source": "JuliusBrussee/caveman",
-      "sourceType": "github",
+      "computedHash": "bbd1155f825601cf99aad1de562f32f190f6d0fdb0d91803b598c314900a9b99",
       "skillPath": "skills/caveman-compress/SKILL.md",
-      "computedHash": "bbd1155f825601cf99aad1de562f32f190f6d0fdb0d91803b598c314900a9b99"
+      "source": "JuliusBrussee/caveman",
+      "sourceType": "github"
     },
     "github-pr-merge": {
-      "source": "jinsyin/skills",
-      "sourceType": "github",
+      "computedHash": "542ff2407432ba82fb0c624f55bf9041d6499483c95389216605d2e554445a9e",
       "skillPath": "skills/github-pr-merge/SKILL.md",
-      "computedHash": "542ff2407432ba82fb0c624f55bf9041d6499483c95389216605d2e554445a9e"
+      "source": "jinsyin/skills",
+      "sourceType": "github"
     },
     "self-improve": {
-      "source": "jinsyin/skills",
-      "commit": "9a0f7e0be51d7a5732dfa728db48b6559af4ee4a",
-      "sourceType": "github",
+      "commit": "7ed094039bb7db81d3071e7855595eeb26c3e7cf",
+      "computedHash": "7244350e5baa03ccbaaedcb8f0883008a16c38197017118e48237000ff68f1ae",
       "skillPath": "skills/self-improve/SKILL.md",
-      "computedHash": "185b02e8a2315a2494fae0d1f4f53b04908f9ffb4f4f0903e75bac10ce6ae18f"
+      "source": "jinsyin/skills",
+      "sourceType": "github"
     },
     "setup-rules": {
-      "source": "JinsYin/skills",
       "commit": "0659a2943772dcf6610e4257d64ad3f8852650a3",
-      "sourceType": "github",
+      "computedHash": "0a16c445492571023de37f3ad4f0c14d080a14214337394457f4bf86def16ece",
       "skillPath": "skills/setup-rules/SKILL.md",
-      "computedHash": "0a16c445492571023de37f3ad4f0c14d080a14214337394457f4bf86def16ece"
+      "source": "JinsYin/skills",
+      "sourceType": "github"
     },
     "skill-creator": {
-      "source": "anthropics/skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/skill-creator/SKILL.md",
-      "computedHash": ""
+      "source": "anthropics/skills",
+      "sourceType": "github"
     },
     "skill-optimizer": {
-      "source": "mcollina/skills",
-      "sourceType": "github",
+      "computedHash": "3aefae8cd3601feeb045df5ad3b841429d18760013c5ce4c8f9afef3c36a49d4",
       "skillPath": "skills/skill-optimizer/SKILL.md",
-      "computedHash": "3aefae8cd3601feeb045df5ad3b841429d18760013c5ce4c8f9afef3c36a49d4"
+      "source": "mcollina/skills",
+      "sourceType": "github"
     },
     "version-release": {
-      "source": "jinsyin/skills",
-      "sourceType": "github",
+      "computedHash": "c7e876d75ebf5d19bd84601a4aac7ff60b4bfdd6d068dc4156f4a8ad55a3d558",
       "skillPath": "skills/version-release/SKILL.md",
-      "computedHash": "c7e876d75ebf5d19bd84601a4aac7ff60b4bfdd6d068dc4156f4a8ad55a3d558"
+      "source": "jinsyin/skills",
+      "sourceType": "github"
     },
     "write-great-skill": {
-      "source": "JinsYin/skills",
       "commit": "c365f670a3ee68d2cbc3db7b64563a31d5fc0fe8",
-      "sourceType": "github",
+      "computedHash": "6cbafae8d196d16eb2e2d64d7899111f9cf0f12df35b4d4fae31cde37e06753d",
       "skillPath": "skills/write-great-skill/SKILL.md",
-      "computedHash": "6cbafae8d196d16eb2e2d64d7899111f9cf0f12df35b4d4fae31cde37e06753d"
+      "source": "JinsYin/skills",
+      "sourceType": "github"
     },
     "writing-for-agents": {
-      "source": "mattpocock/skills",
-      "sourceType": "github",
+      "computedHash": "e79a2476b2417b228922453478d9505a6b9af19f3a412e560728ce62ed3555ca",
       "skillPath": "skills/productivity/writing-for-agents/SKILL.md",
-      "computedHash": "e79a2476b2417b228922453478d9505a6b9af19f3a412e560728ce62ed3555ca"
+      "source": "mattpocock/skills",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }
