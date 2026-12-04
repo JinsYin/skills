@@ -14,6 +14,8 @@
 
 ### Changed
 
+- **Addy 约定与 `addyspec` 区分 0→1 与 1→2 的 `design-to-code` 流程**：`setup-rules` 的 `addy.md` 去掉过时的 `/design-to-code <spec.md>` 参数，明确 0→1 带 UI 在骨架与基础设施后单独执行 `/addyspec spec` 并直接跑 `/design-to-code`（跳过 `plan` / `build`），1→2 新增页面或 `DESIGN.md` 未覆盖的新视觉则跑 `/addyspec spec` 与 `/addyspec plan` 并将 `/design-to-code` 置为 Stage 1、在 `/addyspec build` 执行 Stage 1 时按 `design-to-code` 流程落地（跳过 TDD）后继续后续 stage（两者均以按 `Design` 规范备妥原型与 `DESIGN.md` 为前置），同时补充 0→1 后续功能计划及 1→2 Stage 2+ 的 Visual Freeze（`scripts/visual-freeze.sh`）约束；`addyspec/SKILL.md` 的 `Supplements` 同步为 `plan` 与 `build` 增加对应规则提醒。
+
 - **统一 `design` / 原型 / `fspec` 至 `proto` 分支与 `.worktrees/proto/products/`**：
   - `setup-rules`：`design.md` 与 `assets/templates/proto/AGENTS.md`（标题更新为 `# Product Design Conventions`）规定 `products/prototype/`、`products/design/`、`products/fspec/` 统一仅保存在 `proto` 分支（`.worktrees/proto/`），取消向 `master` 导出 `DESIGN.md` 与 `fspec`；`proto_template.target` 由 `.worktrees/proto/products/prototype/AGENTS.md` 迁移至 `.worktrees/proto/products/AGENTS.md`，`setup_rules.py` 新增旧路径 `legacy_target` 检测与清理建议/警告；`matt.md` 同步改为引用 `.worktrees/proto/products/prototype/` 及 `proto` 分支 `products/fspec/` locator。
   - `write-fspec`、`re-spec`、`design-to-code`、`backfill-prototype`：统一通过 `<products>`（存在 `.worktrees/proto/` 时解析为 `.worktrees/proto/products`，否则回退 `products`）读写设计输入；跨 worktree 的 Git 历史查询、迁移与 `restyle` 的 `DESIGN.md` 提交明确通过 `git -C .worktrees/proto` 在 `proto` 分支执行；`re-spec` 写入 feature spec 与修订记录的引用统一标明 `proto 分支 products/fspec/...`。

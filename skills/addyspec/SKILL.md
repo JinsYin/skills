@@ -54,7 +54,8 @@ Command files are upstream verbatim, written for Claude Code plugin install. Tra
 Local additions to commands (preserved by `scripts/sync.sh`):
 
 - **`spec`, `plan`** (incl. `build auto` Step 3): Interview user to confirm any unclear requirement before drafting or finalizing.
-- **`build`**: If `tasks/plan.md` exists with unapproved status (not `Approved`/`In Progress`/`Completed`), update to `Approved` and commit `tasks/plan.md` alone before implementing (`build auto`: after Step 4 approval; fold into preparatory commit if Step 3 created plan).
+- **`plan`** (incl. `build auto` Step 3): On 1→2 UI iteration needing `design-to-code` per project `Design` convention, put `/design-to-code` as Stage 1 of `tasks/plan.md` and `tasks/todo.md` (prereq: prototype and `DESIGN.md` ready per `Design`). On `design-to-code` frontend, add Visual Freeze to 0→1 post-restoration plans and 1→2 Stage 2+: swap data, wire APIs, add guards only; acceptance checks `scripts/visual-freeze.sh` exits 0.
+- **`build`**: If `tasks/plan.md` exists with unapproved status (not `Approved`/`In Progress`/`Completed`), update to `Approved` and commit `tasks/plan.md` alone before implementing (`build auto`: after Step 4 approval; fold into preparatory commit if Step 3 created plan). On `design-to-code` Stage 1, verify prototype and `DESIGN.md` ready per `Design` (else stop), follow `design-to-code` skill workflow (read its `SKILL.md`; skip TDD RED→GREEN, no hand-coded UI), commit, tick `tasks/todo.md` + sync `tasks/plan.md`; Stage 2+ obey Visual Freeze.
 - **`debug`**: Report root cause and fix options first; wait for user confirmation before editing files or committing unless explicitly asked to fix directly (fixes often trade off config, behavior, or deployment boundaries).
 
 ## Sync
