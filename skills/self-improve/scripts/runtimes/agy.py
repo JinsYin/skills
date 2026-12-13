@@ -220,8 +220,9 @@ class AgySession(Session):
             elif st == COMPACT:
                 yield {"k": "compact", "text": text(one(p, 30, 5)) or "context compacted"}
             elif get(p, 140):
-                # 剥离 Antigravity 长输出截断提示头，避免报错预览与 [repeat-error] 聚合落到固定提示文案
-                body = TRUNC.sub("", text(one(p, 140, 2, 1)), 1)
+                # 工具原生失败时 field 140.2.1 正文常为空，回退提取 steps.error_details（field 2/3）再剥离截断提示头
+                raw_body = text(one(p, 140, 2, 1)) or text(one(err or b"", 2)) or text(one(err or b"", 3))
+                body = TRUNC.sub("", raw_body, 1)
                 # 优先取结果步骤 metadata.4.1 的真实 call_id，避免流中断或未执行调用让 FIFO 队列永久错位
                 cid = text(one(meta or b"", 4, 1)) or (pending.popleft()[0] if pending else f"s{idx}")
                 # 只检查命令输出分隔行之前的状态头，避免 stdout 或文件正文含历史退出码时误报 ERROR

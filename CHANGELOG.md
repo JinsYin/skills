@@ -30,6 +30,7 @@
 
 ### Fixed
 
+- **self-improve agy 工具报错正文为空时回退提取 `error_details`**：`scripts/runtimes/agy.py` 处理工具结果步骤（`field 140`）时，在 `field 140.2.1` 正文为空且 `steps.error_details` 非空时依次回退提取 `error_details` 的 `field 2`/`3`，恢复 `[N] ERROR` 可读报错预览并消除空串导致的假 `[repeat-error]` 聚合（#89）。
 - **self-improve agy 子 Agent 时间戳、模型回退与截断提示头剥离**：`scripts/runtimes/agy.py` 不再把 `gen_metadata.11`（单次调用耗时 Duration）误当作时间戳，`subagents()` 改从 `steps.metadata` 提取真实起止时间，修复子 Agent `wall` 失真与 `start` 落到 1970 年导致轮次和 `[skill-cost]` 漏计子 Agent Token 的问题，并过滤末尾失败调用产生的 `unknown` 模型名；同时在 `field 140` 结果解析中剥离 Antigravity 超长输出截断提示头，恢复报错预览并消除假 `[repeat-error]` 聚合（#82）。
 - **setup-rules Core 语言规则覆盖进度说明与压缩后回复**：`core.md` 的 `Language` 条目由 `Reply in Chinese` 收紧为覆盖所有用户可见消息（含工具调用间的进度说明与上下文压缩后的回复，不受英文上下文影响），避免长英文上下文或压缩后回落英文（#43）。
 - **self-improve digest 跳过 `api-request-blob` 记录**：Claude Code 2.1.312 起每次请求另写一条无 `usage` 的 `api-request-blob` 副本，`runtimes/claude.py` 在 `events()` 与 `subagents()` 中跳过该记录类型，消除误报的 `[retry]`、重复的 `SKILL`/`AGENT` 行与翻倍的 `calls` 计数（#44）。
