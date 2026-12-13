@@ -1,18 +1,21 @@
 {
   "skills": {
     "caveman-commit": {
+      "commit": "c5fea1e0b4f1a619f1c92f0ca5faa78d746bff97",
       "computedHash": "2c1472fb59eedd3cfba0b6512dc470a00287343ade421db55c21a6fb52afbe86",
       "skillPath": "skills/caveman-commit/SKILL.md",
       "source": "JuliusBrussee/caveman",
       "sourceType": "github"
     },
     "caveman-compress": {
-      "computedHash": "bbd1155f825601cf99aad1de562f32f190f6d0fdb0d91803b598c314900a9b99",
+      "commit": "c5fea1e0b4f1a619f1c92f0ca5faa78d746bff97",
+      "computedHash": "fe66a5fe14b80da85b027dcefccf5618aa5cf84ec2c21b7b1e454c489618c259",
       "skillPath": "skills/caveman-compress/SKILL.md",
       "source": "JuliusBrussee/caveman",
       "sourceType": "github"
     },
     "github-pr-merge": {
+      "commit": "f50c550956ae5bc264a817330a70d302c97ba66e",
       "computedHash": "542ff2407432ba82fb0c624f55bf9041d6499483c95389216605d2e554445a9e",
       "skillPath": "skills/github-pr-merge/SKILL.md",
       "source": "jinsyin/skills",
@@ -33,18 +36,21 @@
       "sourceType": "github"
     },
     "skill-creator": {
-      "computedHash": "",
+      "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "computedHash": "2d7f889e6ae93c6c27d699856942c336b5b8644537496987d5571043d059b1dc",
       "skillPath": "skills/skill-creator/SKILL.md",
       "source": "anthropics/skills",
       "sourceType": "github"
     },
     "skill-optimizer": {
+      "commit": "8d7987af40889c796541ac44b44864cb27de83a8",
       "computedHash": "3aefae8cd3601feeb045df5ad3b841429d18760013c5ce4c8f9afef3c36a49d4",
       "skillPath": "skills/skill-optimizer/SKILL.md",
       "source": "mcollina/skills",
       "sourceType": "github"
     },
     "version-release": {
+      "commit": "f50c550956ae5bc264a817330a70d302c97ba66e",
       "computedHash": "c7e876d75ebf5d19bd84601a4aac7ff60b4bfdd6d068dc4156f4a8ad55a3d558",
       "skillPath": "skills/version-release/SKILL.md",
       "source": "jinsyin/skills",
@@ -58,6 +64,7 @@
       "sourceType": "github"
     },
     "writing-for-agents": {
+      "commit": "8497ce434abe59d36dc159ef47d46b4f84912c4f",
       "computedHash": "e79a2476b2417b228922453478d9505a6b9af19f3a412e560728ce62ed3555ca",
       "skillPath": "skills/productivity/writing-for-agents/SKILL.md",
       "source": "mattpocock/skills",
