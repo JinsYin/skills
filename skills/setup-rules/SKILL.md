@@ -1,17 +1,19 @@
 ---
 name: setup-rules
-description: "Install or update project agent conventions, tool adapters, and sensitive-access guards: `setup-rules` (initial interactive setup), `setup-rules update` (inspect project, suggest additions/refreshes, adjust interactively), `setup-rules auto-update` (silent refresh after `setup-rules` changes, e.g. Skill Workflow sync). Not for reviewing or hand-editing `CLAUDE.local.md`."
+description: "Install or update project agent conventions, tool adapters, and sensitive-access guards: `setup-rules` (initial interactive setup), `setup-rules update` (inspect project, suggest additions/refreshes, adjust interactively), `setup-rules auto-update` (silent refresh after `setup-rules` changes, e.g. Skill Workflow sync), `setup-rules quick-proto` (`proto` worktree prototype preset), `setup-rules quick-play` (`play` worktree demo/vibe-coding preset). Not for reviewing or hand-editing `CLAUDE.local.md`."
 ---
 
 # setup-rules
 
-Assemble, never author. `assets/catalog.json` owns convention order, summaries, adapters, subagent bundles, proto template, and sensitive defaults. Run all inspection, planning, assembly, config merging, Git sync, and validation via `python3 <skill-dir>/scripts/setup_rules.py` (never hand-merge target configs).
+Assemble, never author. `assets/catalog.json` owns convention order, summaries, adapters, subagent bundles, quick worktree presets, and sensitive defaults. Run all inspection, planning, assembly, config merging, Git sync, and validation via `python3 <skill-dir>/scripts/setup_rules.py` (never hand-merge target configs).
 
 | Mode | Behavior |
 |---|---|
 | `setup-rules` | Initial/full interactive install |
 | `setup-rules update` | Inspect existing setup, suggest additions/refreshes, adjust interactively |
-| `setup-rules auto-update` | Silent asset refresh of installed items; no prompts |
+| `setup-rules auto-update` | Silent asset refresh of installed items (cascades to initialized `proto`/`play` worktrees); no prompts |
+| `setup-rules quick-proto` | Preset `proto` branch/worktree setup (`Core` + `Vibe Coding` + `Proto`), isolated from main `.worktreeinclude` skills, auto-committed |
+| `setup-rules quick-play` | Preset `play` branch/worktree setup (`Core` + `Vibe Coding` + `Play`), isolated from main `.worktreeinclude` skills, auto-committed |
 
 ## Guardrails
 
@@ -45,8 +47,8 @@ Ask Round 2 only for triggered branches:
 
 **2. Review & Ask.** Present compact digest from `inspect`:
 - Installed conventions (plus preserved `custom_h2_sections`), adapters, Superpowers bundles, sensitive-access state, and `drift`.
-- Inferred `suggestions` (conventions hinted by `skills-lock.json`/paths, Superpowers bundles for existing `.<tool>/`, legacy proto template path, legacy sensitive migration, missing/outdated `~/` shim, DevOps deploy targets, skills-lock worktree sync).
-- Remaining unselected catalog items.
+- Inferred `suggestions` (conventions hinted by `skills-lock.json`/paths, Superpowers bundles for existing `.<tool>/`, uninitialized/legacy `proto` worktree, legacy sensitive migration, missing/outdated `~/` shim, DevOps deploy targets, skills-lock worktree sync).
+- Remaining unselected catalog items (exclude `workspace` group outside `proto`/`play` branches).
 
 Ask how user wants to proceed: refresh installed only, apply suggested additions + refresh, or customize (add/remove conventions, adapters, sensitive targets, Git tracking). Clarify ambiguous custom items before planning.
 
@@ -60,7 +62,17 @@ Refresh installed items from current assets without asking: pre-authorizes overw
 
 **1. Run.** `python3 <skill-dir>/scripts/setup_rules.py auto-update [--root <path>]` (stops if `CLAUDE.local.md` missing; keeps unmatched H2 sections appended last; skips and reports unparseable configs or incompatible Codex policies).
 
-**2. Report.** Summarize `written`, `unchanged`, `kept_custom_h2_sections`, `migrated_legacy_sensitive`, `skipped_errors`, `validation`, and `limitations`.
+**2. Report.** Summarize `written`, `unchanged`, `kept_custom_h2_sections`, `migrated_legacy_sensitive`, `worktree_updates` (when `proto`/`play` worktrees exist), `skipped_errors`, `validation`, and `limitations`.
+
+## Quick Worktree Presets (`setup-rules quick-proto` / `setup-rules quick-play`)
+
+**1. Inspect.** Run `python3 <skill-dir>/scripts/setup_rules.py quick-inspect --mode <proto|play> [--root <path>]`. Runs in-place on `<branch>`, reuses existing `<branch>` worktree, or targets `<main-root>/.worktrees/<branch>`.
+
+**2. Ask Base (only when `needs_base_choice` true).** `<branch>` missing locally and on `origin` in repo with commits → ask 1 question: base `<branch>` on `--orphan` (empty branch) or current `HEAD`? Else skip (`default_base` = `orphan` on 0-commit repo).
+
+**3. Plan & Confirm.** Run `python3 <skill-dir>/scripts/setup_rules.py quick-plan --mode <proto|play> [--base <orphan|head>] [--root <path>]` (add `--adapters <a,b|none>` only on explicit user override; else inherits main checkout adapters + `.env*` sensitive guard). Show compact manifest: `worktree` action/base/path, `main_repo_ops` (`/.worktrees/` in `.gitignore`; `.cursor/worktrees.json` `proto|play` exclusion, main `.worktreeinclude` untouched for other worktrees), `conventions`, `adapters`, sensitive targets + `~/` shim + `external_settings`, `skills_isolation` (local `.claude/skills/` dir blocking Claude Code main-checkout fallback, unowned `.agents/skills/` cleanup, no `.worktreeinclude` on `<branch>`), `conflicts`/deletions, and `auto_commit` on `<branch>`. Done when user confirms manifest and every conflict/deletion.
+
+**4. Apply & Report.** Run `python3 <skill-dir>/scripts/setup_rules.py quick-apply --mode <proto|play> [--base <orphan|head>] [--root <path>] [--overwrite | --overwrite-paths <p1,p2>]`. Stop and surface `validation.failures` if `ok` false. Report worktree path & branch, `auto_commit` (`commit`, `message`, `paths`), `main_repo_written`, `skills_isolation` (install worktree-specific skills inside `<target_root>` on demand), protected targets, `validation`, `warnings`, and `limitations`.
 
 ## Config JSON Schema (`plan` / `apply`)
 

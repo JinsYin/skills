@@ -58,7 +58,7 @@ glob_scan_max_depth = 6
 
 ## Layer 2: Shared hook guard
 
-Copy `assets/hooks/sensitive-guard.py` byte-for-byte to `.agents/hooks/sensitive-guard.py` and `chmod +x`. Script locates `<main-repo>/.agents/sensitive-access.json` via `git rev-parse --git-common-dir`, fails closed on broken input/policy, blocks protected paths/globs/symlinks/patches/MCP args/shell/git branch reads and all-branch content scans (allowing metadata commands like `git branch -a`, `git log --all --oneline`), and denies all tools when `cwd` is in a protected dir or on a protected branch. Editing `.agents/sensitive-access.json` and `sensitive-guard.py` stays allowed so `setup-rules`, `update`, and `auto-update` keep working.
+Copy `assets/hooks/sensitive-guard.py` byte-for-byte to `.agents/hooks/sensitive-guard.py` and `chmod +x`. Script locates `<main-repo>/.agents/sensitive-access.json` via `git rev-parse --git-common-dir` (fallback: worktree `.agents/sensitive-access.json` when main lacks one), fails closed on broken input/policy, blocks protected paths/globs/symlinks/patches/MCP args/shell/git branch reads and all-branch content scans (allowing metadata commands like `git branch -a`, `git log --all --oneline`), and denies all tools when `cwd` is in a protected dir or on a protected branch. Editing `.agents/sensitive-access.json` and `sensitive-guard.py` stays allowed so `setup-rules`, `update`, `auto-update`, `quick-proto`, and `quick-play` keep working.
 
 ### Project-level hooks
 

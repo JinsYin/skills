@@ -9,9 +9,11 @@ import argparse
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
@@ -29,7 +31,13 @@ WORKTREE_INCLUDE_COMMENT = (
     "# Copy installed skills to new worktrees; omit .claude/skills/ so Claude Code reads the main checkout's"
 )
 WORKTREE_INCLUDE_ENTRY = "/.agents/skills/"
-CURSOR_WORKTREE_CMD = 'mkdir -p .agents && cp -R "$ROOT_WORKTREE_PATH/.agents/skills" .agents/'
+LEGACY_CURSOR_WORKTREE_CMD = 'mkdir -p .agents && cp -R "$ROOT_WORKTREE_PATH/.agents/skills" .agents/'
+CURSOR_WORKTREE_CMD = (
+    'case "$(git symbolic-ref --short -q HEAD 2>/dev/null || basename "$PWD")" in '
+    "proto|play) ;; "
+    '*) [ -d "$ROOT_WORKTREE_PATH/.agents/skills" ] && mkdir -p .agents && cp -R "$ROOT_WORKTREE_PATH/.agents/skills" .agents/ ;; '
+    "esac"
+)
 GLOB_META_CHARS = set("*?[{")
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
 TOML_HEADER_RE = re.compile(r"^\s*\[([^\[\]]+)\]\s*(?:#.*)?$")
@@ -261,28 +269,19 @@ def assemble_claude_local(
 # ---------------------------------------------------------------------------
 
 
-def list_worktrees(root: Path, is_git: bool) -> List[Dict[str, Optional[str]]]:
+def list_all_worktrees(root: Path, is_git: bool) -> List[Dict[str, Optional[str]]]:
     if not is_git:
         return []
     rc, out, _ = run_git(root, ["worktree", "list", "--porcelain"])
     if rc != 0 or not out:
         return []
-    root_real = root.resolve()
     records: List[Dict[str, Optional[str]]] = []
     wt_path: Optional[Path] = None
     wt_branch: Optional[str] = None
     for line in out.splitlines() + [""]:
         if not line.strip():
             if wt_path is not None:
-                wt_real = wt_path.resolve()
-                rel: Optional[str] = None
-                try:
-                    rel_p = wt_real.relative_to(root_real)
-                    rel = "." if str(rel_p) == "." else rel_p.as_posix()
-                except ValueError:
-                    rel = None
-                if rel and rel != ".":
-                    records.append({"rel_path": rel, "branch": wt_branch})
+                records.append({"abs_path": str(wt_path.resolve()), "branch": wt_branch})
             wt_path = None
             wt_branch = None
             continue
@@ -291,6 +290,89 @@ def list_worktrees(root: Path, is_git: bool) -> List[Dict[str, Optional[str]]]:
         elif line.startswith("branch refs/heads/"):
             wt_branch = line[len("branch refs/heads/") :].strip()
     return records
+
+
+def list_worktrees(root: Path, is_git: bool) -> List[Dict[str, Optional[str]]]:
+    all_wts = list_all_worktrees(root, is_git)
+    if not all_wts:
+        return []
+    root_real = root.resolve()
+    records: List[Dict[str, Optional[str]]] = []
+    for rec in all_wts:
+        abs_p = rec.get("abs_path")
+        if not abs_p:
+            continue
+        wt_real = Path(abs_p)
+        try:
+            rel_p = wt_real.relative_to(root_real)
+            rel = "." if str(rel_p) == "." else rel_p.as_posix()
+        except ValueError:
+            rel = None
+        if rel and rel != ".":
+            records.append({"rel_path": rel, "branch": rec.get("branch")})
+    return records
+
+
+def resolve_main_root(root: Path, is_git: bool) -> Path:
+    all_wts = list_all_worktrees(root, is_git)
+    if all_wts and all_wts[0].get("abs_path"):
+        return Path(str(all_wts[0]["abs_path"])).resolve()
+    if is_git:
+        rc, out, _ = run_git(root, ["rev-parse", "--git-common-dir"])
+        if rc == 0 and out.strip():
+            cdir = Path(out.strip())
+            if not cdir.is_absolute():
+                cdir = (root / cdir).resolve()
+            else:
+                cdir = cdir.resolve()
+            if cdir.name == ".git":
+                return cdir.parent
+    return root.resolve()
+
+
+def current_git_branch(root: Path, is_git: bool) -> Optional[str]:
+    if not is_git:
+        return None
+    rc, out, _ = run_git(root, ["symbolic-ref", "--short", "-q", "HEAD"])
+    if rc == 0 and out.strip():
+        return out.strip()
+    return None
+
+
+def repo_has_commits(root: Path, is_git: bool) -> bool:
+    if not is_git:
+        return False
+    rc, _, _ = run_git(root, ["rev-parse", "--verify", "-q", "HEAD"])
+    return rc == 0
+
+
+def git_ref_exists(root: Path, ref: str) -> bool:
+    rc, _, _ = run_git(root, ["show-ref", "--verify", "-q", ref])
+    return rc == 0
+
+
+def isolated_preset_targets(catalog: Dict[str, Any]) -> Tuple[Set[str], Set[str]]:
+    branches: Set[str] = set()
+    conv_ids: Set[str] = set()
+    for mode_id, pcfg in (catalog.get("quick_presets") or {}).items():
+        if pcfg.get("isolate_worktree_skills"):
+            if pcfg.get("branch"):
+                branches.add(str(pcfg["branch"]))
+            conv_ids.add(mode_id)
+    return branches, conv_ids
+
+
+def is_isolated_skills_workspace(
+    root: Path,
+    is_git: bool,
+    conv_ids: Sequence[str],
+    catalog: Dict[str, Any],
+) -> bool:
+    iso_branches, iso_convs = isolated_preset_targets(catalog)
+    if any(cid in iso_convs for cid in conv_ids):
+        return True
+    br = current_git_branch(root, is_git)
+    return bool(br and br in iso_branches)
 
 
 def check_protected_git_exposure(root: Path, is_git: bool, policy: Dict[str, Any]) -> List[str]:
@@ -673,11 +755,27 @@ def merge_cursor_worktrees_json(existing_path: Path) -> Tuple[Optional[bytes], b
         obj[key] = [CURSOR_WORKTREE_CMD]
         return format_json(obj), True, None
     if isinstance(cur, list):
-        if CURSOR_WORKTREE_CMD in cur:
+        if CURSOR_WORKTREE_CMD in cur and LEGACY_CURSOR_WORKTREE_CMD not in cur:
             return format_json(obj), False, None
-        obj[key] = list(cur) + [CURSOR_WORKTREE_CMD]
+        new_list: List[Any] = []
+        inserted = False
+        for item in cur:
+            if item in (CURSOR_WORKTREE_CMD, LEGACY_CURSOR_WORKTREE_CMD):
+                if not inserted:
+                    new_list.append(CURSOR_WORKTREE_CMD)
+                    inserted = True
+            else:
+                new_list.append(item)
+        if not inserted:
+            new_list.append(CURSOR_WORKTREE_CMD)
+        obj[key] = new_list
         return format_json(obj), True, None
     if isinstance(cur, str):
+        if cur == CURSOR_WORKTREE_CMD:
+            return format_json(obj), False, None
+        if cur == LEGACY_CURSOR_WORKTREE_CMD:
+            obj[key] = [CURSOR_WORKTREE_CMD]
+            return format_json(obj), True, None
         if CURSOR_WORKTREE_CMD in cur:
             return format_json(obj), False, None
         obj[key] = [cur, CURSOR_WORKTREE_CMD]
@@ -1231,11 +1329,37 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
         if tdir.is_dir() and any(p.name.startswith(bcfg["prefix"]) for p in tdir.iterdir() if p.is_file()):
             installed_sp.append(tool)
 
-    proto_cfg = catalog["proto_template"]
-    proto_wt_exists = (root / proto_cfg["worktree"]).is_dir()
-    proto_installed = (root / proto_cfg["target"]).is_file()
-    legacy_proto_target = proto_cfg.get("legacy_target")
-    legacy_proto_exists = bool(legacy_proto_target and (root / legacy_proto_target).is_file())
+    main_root = resolve_main_root(root, is_git)
+    is_main_checkout = root.resolve() == main_root
+    isolated_ws = is_isolated_skills_workspace(root, is_git, installed_convs, catalog)
+
+    quick_worktrees: Dict[str, Any] = {}
+    if is_main_checkout:
+        all_wts = list_all_worktrees(root, is_git)
+        wt_by_branch = {w["branch"]: Path(str(w["abs_path"])).resolve() for w in all_wts if w.get("branch") and w.get("abs_path")}
+        for mode_id, pcfg in (catalog.get("quick_presets") or {}).items():
+            br = pcfg["branch"]
+            wt_dir = wt_by_branch.get(br) or (root / pcfg["worktree"])
+            wt_exists = wt_dir.is_dir() and wt_dir.resolve() != root.resolve()
+            wt_init = wt_exists and (wt_dir / "CLAUDE.local.md").is_file()
+            legacy_hits: List[str] = []
+            if wt_exists:
+                for lp in pcfg.get("legacy_remove_paths") or []:
+                    if (wt_dir / lp).is_file():
+                        try:
+                            rel_lp = (wt_dir / lp).resolve().relative_to(root.resolve()).as_posix()
+                        except ValueError:
+                            rel_lp = f"{wt_dir}/{lp}"
+                        legacy_hits.append(rel_lp)
+            quick_worktrees[mode_id] = {
+                "branch": br,
+                "worktree": pcfg["worktree"],
+                "resolved_path": str(wt_dir) if wt_exists else str(root / pcfg["worktree"]),
+                "worktree_exists": wt_exists,
+                "initialized": wt_init,
+                "legacy_files": legacy_hits,
+            }
+    proto_wt_exists = bool((quick_worktrees.get("proto") or {}).get("worktree_exists", False))
 
     sensitive_state = detect_sensitive_state(root, installed_convs, catalog)
     global_shim = inspect_global_shim(home)
@@ -1280,14 +1404,6 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
                 drift.append({"path": rel_dst, "status": "missing"})
             elif dst.read_bytes() != src.read_bytes():
                 drift.append({"path": rel_dst, "status": "outdated"})
-
-    if "design" in installed_convs and proto_wt_exists:
-        dst = root / proto_cfg["target"]
-        src = SKILL_DIR / proto_cfg["source"]
-        if not dst.is_file():
-            drift.append({"path": proto_cfg["target"], "status": "missing"})
-        elif dst.read_bytes() != src.read_bytes():
-            drift.append({"path": proto_cfg["target"], "status": "outdated"})
 
     if sensitive_state["mode"] == "policy":
         pol = sensitive_state["policy"]
@@ -1335,7 +1451,9 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
             entry = f"/{td}/skills/"
             if not _ignore_entry_present(gi_lines, entry) and not _ignore_entry_present(gi_lines, f"/{td}/"):
                 skills_lock_missing.append(f".gitignore missing `{entry}`")
-        if _ignore_entry_present(gi_lines, "/.agents/skills/") or _ignore_entry_present(gi_lines, "/.agents/"):
+        if not isolated_ws and (
+            _ignore_entry_present(gi_lines, "/.agents/skills/") or _ignore_entry_present(gi_lines, "/.agents/")
+        ):
             wti_path = root / ".worktreeinclude"
             wti_text = wti_path.read_text(encoding="utf-8", errors="replace") if wti_path.is_file() else None
             _, wti_changed = merge_worktreeinclude(wti_text)
@@ -1344,7 +1462,7 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
             if ".cursor" in tool_dirs:
                 _, cw_changed, cw_err = merge_cursor_worktrees_json(root / ".cursor" / "worktrees.json")
                 if cw_changed or cw_err:
-                    skills_lock_missing.append(".cursor/worktrees.json missing skills copy command")
+                    skills_lock_missing.append(".cursor/worktrees.json missing or outdated skills copy command")
 
     # Build actionable suggestions for interactive `update`
     suggestions: List[Dict[str, Any]] = []
@@ -1375,12 +1493,16 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
                         "summary": f"Install Superpowers subagents for `{tool}` (`.{tool}/` exists).",
                     }
                 )
-    if "design" in installed_convs and proto_wt_exists and legacy_proto_exists:
+    proto_qw = quick_worktrees.get("proto") or {}
+    if "design" in installed_convs and proto_qw.get("worktree_exists") and (
+        not proto_qw.get("initialized") or proto_qw.get("legacy_files")
+    ):
         suggestions.append(
             {
-                "kind": "remove_legacy_proto_template",
-                "path": legacy_proto_target,
-                "summary": f"Remove superseded `{legacy_proto_target}` (moved to `{proto_cfg['target']}`).",
+                "kind": "init_quick_proto",
+                "worktree": proto_qw.get("worktree"),
+                "legacy_files": proto_qw.get("legacy_files", []),
+                "summary": "Run `setup-rules quick-proto` to initialize/migrate `proto` worktree root conventions and remove superseded `products/` AGENTS.md.",
             }
         )
     if sensitive_state["mode"] == "legacy":
@@ -1429,6 +1551,8 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
         "has_agents_md": (root / "AGENTS.md").is_file(),
         "has_skills_lock": lock_data is not None,
         "proto_worktree_exists": proto_wt_exists,
+        "isolated_skills_workspace": isolated_ws,
+        "quick_worktrees": quick_worktrees,
         "tool_dirs": tool_dirs,
         "worktrees": worktrees,
         "catalog": {
@@ -1444,6 +1568,7 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
             ],
             "adapters": {k: v["label"] for k, v in catalog["adapters"].items()},
             "superpowers_bundles": list(catalog["superpowers_bundles"].keys()),
+            "quick_presets": list((catalog.get("quick_presets") or {}).keys()),
             "sensitive_defaults": catalog["sensitive_defaults"],
         },
         "installed": {
@@ -1451,8 +1576,6 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
             "custom_h2_sections": [h for h, _ in custom_sections],
             "adapters": installed_adapters,
             "superpowers_bundles": installed_sp,
-            "proto_template": proto_installed,
-            "legacy_proto_template": legacy_proto_exists,
             "sensitive": sensitive_state,
             "global_shim": global_shim,
         },
@@ -1682,7 +1805,7 @@ def build_plan(
             }
         )
 
-    # 2. Adapters, subagents, proto template
+    # 2. Adapters & subagents
     for aid in adapters:
         for f in catalog["adapters"][aid]["files"]:
             plan_static_copy(f["target"], SKILL_DIR / f["source"], executable=bool(f.get("executable", False)))
@@ -1690,21 +1813,6 @@ def build_plan(
     for tool in sp_bundles:
         for src, rel_dst in list_superpowers_files(catalog["superpowers_bundles"][tool]):
             plan_static_copy(rel_dst, src, executable=False)
-
-    proto_cfg = catalog["proto_template"]
-    if "design" in conventions and (root / proto_cfg["worktree"]).is_dir():
-        plan_static_copy(proto_cfg["target"], SKILL_DIR / proto_cfg["source"], executable=False)
-        legacy_proto = proto_cfg.get("legacy_target")
-        requested_rm: Set[str] = set()
-        for rel_rm in cfg.get("remove_paths") or []:
-            try:
-                requested_rm.add(normalize_rel_path(rel_rm, "files"))
-            except ValueError:
-                pass
-        if legacy_proto and (root / legacy_proto).is_file() and legacy_proto not in requested_rm:
-            warnings.append(
-                f"Superseded `{legacy_proto}` still exists; move custom rules into `{proto_cfg['target']}` and remove the old file on `proto`."
-            )
 
     # 3. Single-pass .cursor/hooks.json (cursor_model_policy + sensitive_guard)
     has_cursor_model = "cursor_model_policy" in adapters
@@ -1845,6 +1953,9 @@ def build_plan(
                     plan_merged_write(disp, dst_p, "global", m_bytes, "merge global --scope global hook shim")
 
     # 5. Git tracking & skills-lock sync
+    isolate_skills = bool(cfg.get("isolate_worktree_skills", False)) or is_isolated_skills_workspace(
+        root, is_git, conventions, catalog
+    )
     gt_cfg = cfg.get("git_tracking") or {"mode": "default"}
     gt_mode = gt_cfg.get("mode", "default")
     planned_project_dirs: Set[str] = {d for d in TOOL_DIRS if (root / d).is_dir()}
@@ -1863,18 +1974,29 @@ def build_plan(
         "dirty_untrack_warnings": [],
         "track_skills_lock": False,
         "skills_ignored": False,
+        "isolate_worktree_skills": isolate_skills,
     }
 
     declined_dirs: List[str] = []
     if gt_mode == "default":
-        for d in applicable_dirs:
+        skill_dirs = list(applicable_dirs)
+        if isolate_skills:
+            for must_d in (".agents", ".claude"):
+                if must_d not in skill_dirs:
+                    skill_dirs.append(must_d)
+        for d in skill_dirs:
             gitignore_entries.append(f"/{d}/skills/")
             declined_dirs.append(f"{d}/skills")
         if "design" in conventions or "devops" in conventions:
             gitignore_entries.append("/.worktrees/")
     elif gt_mode == "custom":
         per_dir = gt_cfg.get("per_dir") or {}
-        for d in applicable_dirs:
+        custom_dirs = list(applicable_dirs)
+        if isolate_skills:
+            for must_d in (".agents", ".claude"):
+                if must_d not in custom_dirs:
+                    custom_dirs.append(must_d)
+        for d in custom_dirs:
             choice = per_dir.get(d, "ignore_skills")
             if choice == "ignore_skills":
                 gitignore_entries.append(f"/{d}/skills/")
@@ -1925,24 +2047,25 @@ def build_plan(
             rc_sl, sl_out, _ = run_git(root, ["ls-files", "--", "skills-lock.json"])
             if rc_sl == 0 and not sl_out.strip():
                 git_plan["track_skills_lock"] = True
-        wti_path = root / ".worktreeinclude"
-        wti_existing = wti_path.read_text(encoding="utf-8") if wti_path.is_file() else None
-        wti_bytes, _ = merge_worktreeinclude(wti_existing)
-        plan_merged_write(".worktreeinclude", wti_path, "project", wti_bytes, "sync /.agents/skills/ worktreeinclude block")
+        if not isolate_skills:
+            wti_path = root / ".worktreeinclude"
+            wti_existing = wti_path.read_text(encoding="utf-8") if wti_path.is_file() else None
+            wti_bytes, _ = merge_worktreeinclude(wti_existing)
+            plan_merged_write(".worktreeinclude", wti_path, "project", wti_bytes, "sync /.agents/skills/ worktreeinclude block")
 
-        if ".cursor" in applicable_dirs:
-            cw_path = root / ".cursor" / "worktrees.json"
-            cw_bytes, _, cw_err = merge_cursor_worktrees_json(cw_path)
-            if cw_err:
-                record_error(".cursor/worktrees.json", cw_err)
-            elif cw_bytes is not None:
-                plan_merged_write(
-                    ".cursor/worktrees.json",
-                    cw_path,
-                    "project",
-                    cw_bytes,
-                    "sync setup-worktree-unix skills copy command",
-                )
+            if ".cursor" in applicable_dirs:
+                cw_path = root / ".cursor" / "worktrees.json"
+                cw_bytes, _, cw_err = merge_cursor_worktrees_json(cw_path)
+                if cw_err:
+                    record_error(".cursor/worktrees.json", cw_err)
+                elif cw_bytes is not None:
+                    plan_merged_write(
+                        ".cursor/worktrees.json",
+                        cw_path,
+                        "project",
+                        cw_bytes,
+                        "sync setup-worktree-unix skills copy command",
+                    )
 
     # 6. Ensure CLAUDE.md and AGENTS.md (leave existing unchanged)
     if ensure_root_docs:
@@ -2272,7 +2395,13 @@ def execute_plan(
 # ---------------------------------------------------------------------------
 
 
-def do_auto_update(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) -> Dict[str, Any]:
+def do_auto_update(
+    root: Path,
+    is_git: bool,
+    home: Path,
+    catalog: Dict[str, Any],
+    cascade_worktrees: bool = True,
+) -> Dict[str, Any]:
     if not (root / "CLAUDE.local.md").is_file():
         return {
             "ok": False,
@@ -2282,6 +2411,7 @@ def do_auto_update(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]
     state = do_inspect(root, is_git, home, catalog)
     inst = state["installed"]
     sens = inst["sensitive"]
+    isolated_ws = bool(state.get("isolated_skills_workspace", False))
 
     sens_cfg: Dict[str, Any] = {"enabled": False}
     migrated_legacy = False
@@ -2318,14 +2448,707 @@ def do_auto_update(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]
         "superpowers_bundles": inst["superpowers_bundles"] if "superpowers" in inst["conventions"] else [],
         "sensitive": sens_cfg,
         "git_tracking": {"mode": "skip"},
+        "isolate_worktree_skills": isolated_ws,
         "ensure_root_docs": False,
     }
 
     plan = build_plan(root, is_git, home, catalog, cfg, tolerant=True)
+    if not isolated_ws and (root / ".cursor" / "worktrees.json").is_file():
+        cw_path = root / ".cursor" / "worktrees.json"
+        cw_bytes, cw_changed, cw_err = merge_cursor_worktrees_json(cw_path)
+        if cw_err:
+            skipped_pre.append({"path": ".cursor/worktrees.json", "error": cw_err})
+        elif cw_changed and cw_bytes is not None:
+            plan["ops"].append(
+                {
+                    "path": ".cursor/worktrees.json",
+                    "abs_path": str(cw_path),
+                    "scope": "project",
+                    "action": "merge",
+                    "content": cw_bytes,
+                    "executable": False,
+                    "detail": "upgrade setup-worktree-unix to exclude proto/play",
+                }
+            )
+
     plan["skipped_errors"] = skipped_pre + plan["skipped_errors"]
     report = execute_plan(root, is_git, home, plan, overwrite=True)
+    if isolated_ws:
+        (root / ".claude" / "skills").mkdir(parents=True, exist_ok=True)
     report["migrated_legacy_sensitive"] = migrated_legacy
+
+    worktree_updates: Dict[str, Any] = {}
+    if cascade_worktrees and is_git and root.resolve() == resolve_main_root(root, is_git):
+        for mode_id, qw in (state.get("quick_worktrees") or {}).items():
+            if qw.get("worktree_exists") and qw.get("initialized"):
+                wt_p = Path(str(qw["resolved_path"])).resolve()
+                if wt_p != root.resolve():
+                    wt_res = do_auto_update(wt_p, True, home, catalog, cascade_worktrees=False)
+                    worktree_updates[mode_id] = wt_res
+                    if not wt_res.get("ok"):
+                        report["ok"] = False
+    if worktree_updates:
+        report["worktree_updates"] = worktree_updates
     return report
+
+
+# ---------------------------------------------------------------------------
+# QUICK-PROTO / QUICK-PLAY worktree preset engine
+# ---------------------------------------------------------------------------
+
+QUICK_STAGE_ROOT_FILES = {
+    "CLAUDE.local.md",
+    "CLAUDE.md",
+    "AGENTS.md",
+    "GEMINI.md",
+    "skills-lock.json",
+    ".gitignore",
+    ".cursorignore",
+    ".worktreeinclude",
+}
+
+
+def _is_protected_stage_path(rel_path: str, policy: Optional[Dict[str, Any]]) -> bool:
+    if not policy:
+        return False
+    base = os.path.basename(rel_path)
+    if base in policy.get("filenames", []):
+        return True
+    if rel_path in policy.get("files", []):
+        return True
+    for d in policy.get("dirs", []):
+        if rel_path == d or rel_path.startswith(d + "/"):
+            return True
+    return False
+
+
+def _stage_ref_config_snapshot(
+    main_root: Path,
+    ref: str,
+    stage_dir: Path,
+    policy: Optional[Dict[str, Any]],
+    extra_rel_paths: Sequence[str],
+) -> None:
+    rc, out, _ = run_git(main_root, ["ls-tree", "-r", ref])
+    if rc != 0 or not out:
+        return
+    extra_set = set(extra_rel_paths)
+    for line in out.splitlines():
+        if "\t" not in line:
+            continue
+        meta, rel = line.split("\t", 1)
+        parts = meta.split()
+        if len(parts) < 2:
+            continue
+        mode_str, obj_type = parts[0], parts[1]
+        if obj_type != "blob" or mode_str == "120000":
+            continue
+        if _is_protected_stage_path(rel, policy):
+            continue
+        top = rel.split("/", 1)[0]
+        is_candidate = (
+            rel in QUICK_STAGE_ROOT_FILES
+            or rel in extra_set
+            or (top in TOOL_DIRS and not rel.startswith(f"{top}/skills/"))
+        )
+        if not is_candidate:
+            continue
+        try:
+            proc = subprocess.run(
+                ["git", "-C", str(main_root), "show", f"{ref}:{rel}"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if proc.returncode == 0:
+            write_bytes(stage_dir / rel, proc.stdout, executable=(mode_str == "100755"))
+
+
+def parse_adapters_arg(raw: Optional[str]) -> Optional[List[str]]:
+    if raw is None:
+        return None
+    cleaned = raw.strip()
+    if not cleaned or cleaned.lower() == "none":
+        return []
+    return dedup_preserve([x.strip() for x in cleaned.split(",") if x.strip()])
+
+
+def inspect_quick_target(
+    root: Path,
+    is_git: bool,
+    home: Path,
+    catalog: Dict[str, Any],
+    mode: str,
+    adapters_override: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    presets = catalog.get("quick_presets") or {}
+    if mode not in presets:
+        return {"ok": False, "errors": [f"Unknown quick preset mode `{mode}`."]}
+    if not is_git:
+        return {"ok": False, "errors": [f"`quick-{mode}` requires a Git repository (`git init` first)."]}
+
+    preset = presets[mode]
+    branch = str(preset["branch"])
+    wt_rel = str(preset["worktree"])
+
+    all_wts = list_all_worktrees(root, is_git)
+    main_root = resolve_main_root(root, is_git)
+    cur_branch = current_git_branch(root, is_git)
+    has_commits = repo_has_commits(main_root, True)
+
+    worktree_action: str
+    target_root: Path
+    source_ref: Optional[str] = None
+
+    if cur_branch == branch:
+        worktree_action = "in_place"
+        target_root = root.resolve()
+    else:
+        matched_wt = next((w for w in all_wts if w.get("branch") == branch and w.get("abs_path")), None)
+        if matched_wt is not None:
+            worktree_action = "reuse_worktree"
+            target_root = Path(str(matched_wt["abs_path"])).resolve()
+        else:
+            target_root = (main_root / wt_rel).resolve()
+            colliding_wt = next(
+                (w for w in all_wts if w.get("abs_path") and Path(str(w["abs_path"])).resolve() == target_root),
+                None,
+            )
+            if colliding_wt is not None:
+                return {
+                    "ok": False,
+                    "errors": [
+                        f"Worktree `{wt_rel}` already exists on branch `{colliding_wt.get('branch')}` (expected `{branch}`)."
+                    ],
+                }
+            if target_root.exists() and (not target_root.is_dir() or any(target_root.iterdir())):
+                return {
+                    "ok": False,
+                    "errors": [
+                        f"Target path `{wt_rel}` already exists and is non-empty, but is not a `{branch}` worktree."
+                    ],
+                }
+            if git_ref_exists(main_root, f"refs/heads/{branch}"):
+                worktree_action = "attach_local_branch"
+                source_ref = f"refs/heads/{branch}"
+            elif git_ref_exists(main_root, f"refs/remotes/origin/{branch}"):
+                worktree_action = "attach_remote_branch"
+                source_ref = f"refs/remotes/origin/{branch}"
+            else:
+                worktree_action = "create_branch"
+                source_ref = None
+
+    needs_base_choice = worktree_action == "create_branch" and has_commits
+    default_base = "orphan" if (worktree_action == "create_branch" and not has_commits) else None
+
+    main_state = do_inspect(main_root, True, home, catalog)
+    target_state = (
+        do_inspect(target_root, True, home, catalog)
+        if target_root.is_dir() and worktree_action in ("in_place", "reuse_worktree")
+        else None
+    )
+
+    if adapters_override is not None:
+        adapters = list(adapters_override)
+    else:
+        target_ad = target_state["installed"]["adapters"] if target_state else []
+        adapters = dedup_preserve(list(target_ad) + list(main_state["installed"]["adapters"]))
+
+    target_sens = target_state["installed"]["sensitive"] if target_state else {"mode": "none", "policy": None}
+    main_sens = main_state["installed"]["sensitive"]
+    if target_sens["mode"] in ("policy", "legacy") and target_sens["policy"] is not None:
+        tpol = target_sens["policy"]
+        sens_cfg: Dict[str, Any] = {
+            "enabled": True,
+            "filenames": tpol["filenames"],
+            "files": tpol["files"],
+            "dirs": tpol["dirs"],
+            "branches": [b for b in tpol["branches"] if b != branch],
+            "global_shim": True,
+        }
+    elif main_sens["mode"] in ("policy", "legacy") and main_sens["policy"] is not None:
+        mpol = main_sens["policy"]
+        sens_cfg = {
+            "enabled": True,
+            "filenames": mpol["filenames"],
+            "files": [],
+            "dirs": [],
+            "branches": [b for b in mpol["branches"] if b != branch],
+            "global_shim": True,
+        }
+    else:
+        sens_cfg = {
+            "enabled": True,
+            "filenames": list(catalog["sensitive_defaults"]["filenames"]),
+            "files": [],
+            "dirs": [],
+            "branches": [],
+            "global_shim": True,
+        }
+
+    return {
+        "ok": True,
+        "mode": mode,
+        "branch": branch,
+        "worktree_rel": wt_rel,
+        "main_root": str(main_root),
+        "current_root": str(root.resolve()),
+        "current_branch": cur_branch,
+        "target_root": str(target_root),
+        "worktree_action": worktree_action,
+        "source_ref": source_ref,
+        "has_commits": has_commits,
+        "needs_base_choice": needs_base_choice,
+        "base_options": ["orphan", "head"] if needs_base_choice else (["orphan"] if default_base else []),
+        "default_base": default_base,
+        "preset_conventions": list(preset["conventions"]),
+        "inherited": {
+            "adapters": adapters,
+            "sensitive": sens_cfg,
+            "global_shim_status": main_state["installed"]["global_shim"],
+        },
+    }
+
+
+def _compute_quick_remove_paths(base_dir: Path, preset: Dict[str, Any]) -> List[str]:
+    candidates = list(preset.get("legacy_remove_paths") or []) + [".worktreeinclude"]
+    out: List[str] = []
+    for rel in dedup_preserve(candidates):
+        if (base_dir / rel).is_file():
+            out.append(rel)
+    return out
+
+
+def build_quick_plan(
+    root: Path,
+    is_git: bool,
+    home: Path,
+    catalog: Dict[str, Any],
+    mode: str,
+    base_arg: Optional[str] = None,
+    adapters_override: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    info = inspect_quick_target(root, is_git, home, catalog, mode, adapters_override=adapters_override)
+    if not info.get("ok"):
+        return info
+
+    preset = catalog["quick_presets"][mode]
+    branch = info["branch"]
+    main_root = Path(info["main_root"])
+    target_root = Path(info["target_root"])
+    wt_action = info["worktree_action"]
+
+    effective_base: Optional[str] = None
+    if wt_action == "create_branch":
+        if base_arg in ("orphan", "head"):
+            if base_arg == "head" and not info["has_commits"]:
+                return {
+                    "ok": False,
+                    "errors": ["Repository has no commits yet (`HEAD` is unborn); pass `--base orphan`."],
+                }
+            effective_base = base_arg
+        elif not info["has_commits"]:
+            effective_base = "orphan"
+        else:
+            return {
+                "ok": False,
+                "needs_base_choice": True,
+                "base_options": ["orphan", "head"],
+                "errors": [
+                    f"Branch `{branch}` does not exist yet; ask user whether to base `{branch}` on `--orphan` or current `HEAD`, then pass `--base orphan` or `--base head`."
+                ],
+            }
+
+    if wt_action in ("attach_local_branch", "attach_remote_branch"):
+        ref_for_stage: Optional[str] = info["source_ref"]
+    elif wt_action == "create_branch" and effective_base == "head":
+        ref_for_stage = "HEAD"
+    else:
+        ref_for_stage = None
+
+    # Main checkout adjustments (never modifies or removes main .worktreeinclude)
+    main_repo_ops: List[Dict[str, Any]] = []
+    if target_root != main_root:
+        is_nested_under_main = False
+        try:
+            target_root.relative_to(main_root)
+            is_nested_under_main = True
+        except ValueError:
+            is_nested_under_main = False
+        if is_nested_under_main:
+            m_gi = main_root / ".gitignore"
+            m_gi_existing = m_gi.read_text(encoding="utf-8") if m_gi.is_file() else None
+            m_gi_bytes, m_gi_added = merge_ignore_file(m_gi_existing, ["/.worktrees/"])
+            if m_gi_added:
+                main_repo_ops.append(
+                    {
+                        "path": ".gitignore",
+                        "abs_path": str(m_gi),
+                        "scope": "main_repo",
+                        "action": "merge" if m_gi.exists() else "create",
+                        "content": m_gi_bytes,
+                        "executable": False,
+                        "detail": "ignore /.worktrees/ in main checkout",
+                    }
+                )
+    m_cw = main_root / ".cursor" / "worktrees.json"
+    if m_cw.is_file() and target_root != main_root:
+        cw_bytes, cw_changed, cw_err = merge_cursor_worktrees_json(m_cw)
+        if cw_err:
+            return {"ok": False, "errors": [f"Main checkout `.cursor/worktrees.json`: {cw_err}"]}
+        if cw_changed and cw_bytes is not None:
+            main_repo_ops.append(
+                {
+                    "path": ".cursor/worktrees.json",
+                    "abs_path": str(m_cw),
+                    "scope": "main_repo",
+                    "action": "merge",
+                    "content": cw_bytes,
+                    "executable": False,
+                    "detail": "exclude proto/play from Cursor worktree skills copy",
+                }
+            )
+
+    sens_cfg = info["inherited"]["sensitive"]
+    base_cfg: Dict[str, Any] = {
+        "conventions": list(preset["conventions"]),
+        "preserve_custom_sections": True,
+        "adapters": list(info["inherited"]["adapters"]),
+        "superpowers_bundles": [],
+        "sensitive": sens_cfg,
+        "git_tracking": {"mode": "default"},
+        "isolate_worktree_skills": True,
+        "ensure_root_docs": True,
+        "remove_paths": [],
+    }
+
+    if wt_action in ("in_place", "reuse_worktree") and target_root.is_dir():
+        base_cfg["remove_paths"] = _compute_quick_remove_paths(target_root, preset)
+        had_claude_local = (target_root / "CLAUDE.local.md").is_file()
+        t_plan = build_plan(target_root, True, home, catalog, base_cfg, tolerant=False)
+        has_unowned_agents_skills = (
+            (target_root / ".agents" / "skills").exists() and not (target_root / "skills-lock.json").is_file()
+        )
+        claude_skills_dir_exists = (target_root / ".claude" / "skills").is_dir()
+    else:
+        with tempfile.TemporaryDirectory() as td:
+            stage_dir = Path(td).resolve()
+            if ref_for_stage is not None:
+                norm_pol = normalize_policy(sens_cfg) if sens_cfg.get("enabled") else None
+                _stage_ref_config_snapshot(
+                    main_root,
+                    ref_for_stage,
+                    stage_dir,
+                    norm_pol,
+                    list(preset.get("legacy_remove_paths") or []),
+                )
+            base_cfg["remove_paths"] = _compute_quick_remove_paths(stage_dir, preset)
+            had_claude_local = (stage_dir / "CLAUDE.local.md").is_file()
+            t_plan = build_plan(stage_dir, False, home, catalog, base_cfg, tolerant=False)
+            t_plan["project_root"] = str(target_root)
+            for op in t_plan["ops"]:
+                if op["scope"] == "project":
+                    op["abs_path"] = str(target_root / op["path"])
+        has_unowned_agents_skills = False
+        claude_skills_dir_exists = False
+
+    commit_verb = "更新" if had_claude_local else "初始化"
+    return {
+        "ok": t_plan["ok"],
+        "mode": mode,
+        "branch": branch,
+        "main_root": str(main_root),
+        "target_root": str(target_root),
+        "worktree": {
+            "action": wt_action,
+            "base": effective_base,
+            "source_ref": ref_for_stage,
+            "path": str(target_root),
+            "branch": branch,
+        },
+        "main_repo_ops": main_repo_ops,
+        "skills_isolation": {
+            "ensure_claude_skills_dir": ".claude/skills",
+            "claude_skills_dir_action": "unchanged" if claude_skills_dir_exists else "create",
+            "prune_unowned_agents_skills": has_unowned_agents_skills,
+            "main_worktreeinclude_untouched": True,
+        },
+        "auto_commit": {
+            "enabled": True,
+            "branch": branch,
+            "message": f"chore(rules): {commit_verb} {branch} 工作树规范",
+        },
+        "conventions": t_plan["conventions"],
+        "kept_custom_h2_sections": t_plan["kept_custom_h2_sections"],
+        "adapters": t_plan["adapters"],
+        "errors": t_plan["errors"],
+        "warnings": t_plan["warnings"],
+        "conflicts": t_plan["conflicts"],
+        "ops": t_plan["ops"],
+        "git": t_plan["git"],
+        "sensitive": t_plan["sensitive"],
+    }
+
+
+def serialize_quick_plan_public(qplan: Dict[str, Any]) -> Dict[str, Any]:
+    out = serialize_plan_public(qplan)
+    if "main_repo_ops" in out and isinstance(out["main_repo_ops"], list):
+        out["main_repo_ops"] = [
+            {
+                "path": op["path"],
+                "scope": op["scope"],
+                "action": op["action"],
+                "executable": op["executable"],
+                "detail": op["detail"],
+            }
+            for op in out["main_repo_ops"]
+        ]
+    return out
+
+
+def create_orphan_worktree(main_root: Path, target_root: Path, branch: str) -> None:
+    target_root.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        t_proc = subprocess.run(
+            ["git", "-C", str(main_root), "mktree"],
+            input="",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+        empty_tree = t_proc.stdout.strip()
+        c_proc = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(main_root),
+                "-c",
+                "user.name=setup-rules",
+                "-c",
+                "user.email=setup-rules@local",
+                "commit-tree",
+                empty_tree,
+                "-m",
+                "bootstrap",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+        boot_commit = c_proc.stdout.strip()
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError(f"Failed to prepare empty tree for `{branch}` worktree: {exc}") from exc
+
+    run_git(main_root, ["worktree", "add", "-q", "--detach", str(target_root), boot_commit], check=True)
+    run_git(target_root, ["checkout", "-q", "--orphan", branch], check=True)
+
+
+def auto_commit_quick_changes(
+    target_root: Path,
+    branch: str,
+    message: str,
+    real_plan: Dict[str, Any],
+    apply_res: Dict[str, Any],
+) -> Dict[str, Any]:
+    candidate_paths: List[str] = []
+    for op in real_plan["ops"]:
+        if op["scope"] != "project" or op["action"] == "unchanged":
+            continue
+        rel_p = op["path"]
+        if op["action"] == "delete":
+            run_git(target_root, ["rm", "-f", "--ignore-unmatch", "--", rel_p])
+            candidate_paths.append(rel_p)
+        else:
+            rc_ig, _, _ = run_git(target_root, ["check-ignore", "-q", "--", rel_p])
+            if rc_ig != 0:
+                rc_add, _, add_err = run_git(target_root, ["add", "--", rel_p])
+                if rc_add == 0:
+                    candidate_paths.append(rel_p)
+                else:
+                    apply_res["warnings"].append(f"Failed to stage `{rel_p}`: {add_err.strip()}")
+            else:
+                apply_res["warnings"].append(f"Skipped staging `{rel_p}` because it matches a gitignore rule.")
+
+    for rel_d in apply_res.get("git_applied", {}).get("untracked", []):
+        candidate_paths.append(rel_d)
+    if apply_res.get("git_applied", {}).get("staged_skills_lock"):
+        candidate_paths.append("skills-lock.json")
+
+    changed_paths: List[str] = []
+    for rel_p in dedup_preserve(candidate_paths):
+        rc_diff, _, _ = run_git(target_root, ["diff", "--cached", "--quiet", "--", rel_p])
+        if rc_diff == 1:
+            changed_paths.append(rel_p)
+
+    if not changed_paths:
+        return {"committed": False, "branch": branch, "reason": "no_changes", "paths": []}
+
+    rc_c, _, c_err = run_git(target_root, ["commit", "-m", message, "--", *changed_paths])
+    if rc_c != 0:
+        return {
+            "committed": False,
+            "branch": branch,
+            "error": c_err.strip() or "git commit failed",
+            "paths": changed_paths,
+        }
+    _, sha_out, _ = run_git(target_root, ["rev-parse", "--short", "HEAD"])
+    return {
+        "committed": True,
+        "branch": branch,
+        "commit": sha_out.strip(),
+        "message": message,
+        "paths": changed_paths,
+    }
+
+
+def execute_quick_apply(
+    root: Path,
+    is_git: bool,
+    home: Path,
+    catalog: Dict[str, Any],
+    mode: str,
+    base_arg: Optional[str] = None,
+    adapters_override: Optional[List[str]] = None,
+    overwrite: bool = False,
+    overwrite_paths: Optional[Set[str]] = None,
+) -> Dict[str, Any]:
+    qplan = build_quick_plan(
+        root,
+        is_git,
+        home,
+        catalog,
+        mode,
+        base_arg=base_arg,
+        adapters_override=adapters_override,
+    )
+    if not qplan.get("ok"):
+        return {
+            "ok": False,
+            "errors": qplan.get("errors", []),
+            "needs_base_choice": qplan.get("needs_base_choice", False),
+            "conflicts": qplan.get("conflicts", []),
+        }
+
+    allowed_overwrites = overwrite_paths or set()
+    unresolved = [c for c in qplan["conflicts"] if not overwrite and c not in allowed_overwrites]
+    if unresolved:
+        return {
+            "ok": False,
+            "errors": [
+                "Existing files in target worktree differ from assets; confirm conflicts and re-run with --overwrite or --overwrite-paths."
+            ],
+            "conflicts": unresolved,
+        }
+
+    main_root = Path(qplan["main_root"])
+    target_root = Path(qplan["target_root"])
+    branch = qplan["branch"]
+    wt_info = qplan["worktree"]
+    wt_action = wt_info["action"]
+
+    main_repo_written: List[Dict[str, str]] = []
+    for mop in qplan["main_repo_ops"]:
+        write_bytes(Path(mop["abs_path"]), mop["content"], executable=bool(mop["executable"]))
+        main_repo_written.append({"path": mop["path"], "action": mop["action"]})
+
+    try:
+        if wt_action == "attach_local_branch":
+            target_root.parent.mkdir(parents=True, exist_ok=True)
+            run_git(main_root, ["worktree", "add", str(target_root), branch], check=True)
+        elif wt_action == "attach_remote_branch":
+            target_root.parent.mkdir(parents=True, exist_ok=True)
+            run_git(
+                main_root,
+                ["worktree", "add", "--track", "-b", branch, str(target_root), f"origin/{branch}"],
+                check=True,
+            )
+        elif wt_action == "create_branch":
+            if wt_info["base"] == "head":
+                target_root.parent.mkdir(parents=True, exist_ok=True)
+                run_git(main_root, ["worktree", "add", "-b", branch, str(target_root), "HEAD"], check=True)
+            else:
+                create_orphan_worktree(main_root, target_root, branch)
+    except RuntimeError as exc:
+        return {"ok": False, "errors": [str(exc)], "main_repo_written": main_repo_written}
+
+    preset = catalog["quick_presets"][mode]
+    real_cfg = {
+        "conventions": qplan["conventions"],
+        "preserve_custom_sections": True,
+        "adapters": qplan["adapters"],
+        "superpowers_bundles": [],
+        "sensitive": {
+            "enabled": qplan["sensitive"]["enabled"],
+            "filenames": (qplan["sensitive"]["policy"] or {}).get("filenames", []),
+            "files": (qplan["sensitive"]["policy"] or {}).get("files", []),
+            "dirs": (qplan["sensitive"]["policy"] or {}).get("dirs", []),
+            "branches": (qplan["sensitive"]["policy"] or {}).get("branches", []),
+            "global_shim": qplan["sensitive"]["global_shim"],
+        },
+        "git_tracking": {"mode": "default"},
+        "isolate_worktree_skills": True,
+        "ensure_root_docs": True,
+        "remove_paths": _compute_quick_remove_paths(target_root, preset),
+    }
+    real_plan = build_plan(target_root, True, home, catalog, real_cfg, tolerant=False)
+    apply_res = execute_plan(
+        target_root,
+        True,
+        home,
+        real_plan,
+        overwrite=overwrite,
+        overwrite_paths=allowed_overwrites,
+    )
+
+    claude_skills_dir = target_root / ".claude" / "skills"
+    created_claude_skills_dir = not claude_skills_dir.is_dir()
+    claude_skills_dir.mkdir(parents=True, exist_ok=True)
+
+    pruned_agents_skills = False
+    unowned_skills = target_root / ".agents" / "skills"
+    if (unowned_skills.exists() or unowned_skills.is_symlink()) and not (target_root / "skills-lock.json").is_file():
+        if unowned_skills.is_symlink() or unowned_skills.is_file():
+            unowned_skills.unlink()
+        else:
+            shutil.rmtree(unowned_skills)
+        pruned_agents_skills = True
+
+    commit_report: Dict[str, Any] = {"committed": False, "branch": branch, "reason": "skipped_due_to_validation_failure"}
+    if apply_res.get("ok"):
+        commit_report = auto_commit_quick_changes(
+            target_root,
+            branch,
+            qplan["auto_commit"]["message"],
+            real_plan,
+            apply_res,
+        )
+        if commit_report.get("error"):
+            apply_res["ok"] = False
+            apply_res.setdefault("errors", []).append(f"Auto-commit on `{branch}` failed: {commit_report['error']}")
+
+    apply_res["mode"] = mode
+    apply_res["branch"] = branch
+    apply_res["main_root"] = str(main_root)
+    apply_res["target_root"] = str(target_root)
+    apply_res["worktree"] = wt_info
+    apply_res["main_repo_written"] = main_repo_written
+    apply_res["skills_isolation"] = {
+        "claude_skills_dir": ".claude/skills",
+        "created_claude_skills_dir": created_claude_skills_dir,
+        "pruned_unowned_agents_skills": pruned_agents_skills,
+        "main_worktreeinclude_untouched": True,
+    }
+    apply_res["auto_commit"] = commit_report
+    return apply_res
 
 
 # ---------------------------------------------------------------------------
@@ -2350,14 +3173,28 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Deterministic helper for setup-rules skill")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    for name in ("inspect", "plan", "apply", "auto-update"):
+    for name in ("inspect", "plan", "apply", "auto-update", "quick-inspect", "quick-plan", "quick-apply"):
         sp = sub.add_parser(name)
         sp.add_argument("--root", default=None, help="Project root path (default: git root or cwd)")
         sp.add_argument("--home", default=None, help="Override home dir for user-global shim (default: ~)")
         if name in ("plan", "apply"):
             sp.add_argument("--config", default=None, help="Path to JSON config file")
             sp.add_argument("--config-stdin", action="store_true", help="Read JSON config from stdin")
-        if name == "apply":
+        if name in ("quick-inspect", "quick-plan", "quick-apply"):
+            sp.add_argument("--mode", required=True, choices=("proto", "play"), help="Quick worktree preset mode")
+            sp.add_argument(
+                "--adapters",
+                default=None,
+                help="Optional comma-separated adapter override (or 'none'); defaults to inheriting main checkout's",
+            )
+        if name in ("quick-plan", "quick-apply"):
+            sp.add_argument(
+                "--base",
+                default=None,
+                choices=("orphan", "head"),
+                help="Base when creating a new target branch (`orphan` empty branch or current `head`)",
+            )
+        if name in ("apply", "quick-apply"):
             sp.add_argument("--overwrite", action="store_true", help="Allow overwriting differing existing files")
             sp.add_argument("--overwrite-paths", default="", help="Comma-separated paths approved for overwrite")
 
@@ -2373,6 +3210,36 @@ def main() -> None:
 
     if args.cmd == "auto-update":
         result = do_auto_update(root, is_git, home, catalog)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        sys.exit(0 if result.get("ok") else 1)
+
+    if args.cmd == "quick-inspect":
+        ad_ov = parse_adapters_arg(args.adapters)
+        result = inspect_quick_target(root, is_git, home, catalog, args.mode, adapters_override=ad_ov)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        sys.exit(0 if result.get("ok") else 1)
+
+    if args.cmd == "quick-plan":
+        ad_ov = parse_adapters_arg(args.adapters)
+        qplan = build_quick_plan(root, is_git, home, catalog, args.mode, base_arg=args.base, adapters_override=ad_ov)
+        pub = serialize_quick_plan_public(qplan)
+        print(json.dumps(pub, indent=2, ensure_ascii=False))
+        sys.exit(0 if pub.get("ok") else 1)
+
+    if args.cmd == "quick-apply":
+        ad_ov = parse_adapters_arg(args.adapters)
+        ow_paths = {p.strip() for p in args.overwrite_paths.split(",") if p.strip()}
+        result = execute_quick_apply(
+            root,
+            is_git,
+            home,
+            catalog,
+            args.mode,
+            base_arg=args.base,
+            adapters_override=ad_ov,
+            overwrite=args.overwrite,
+            overwrite_paths=ow_paths,
+        )
         print(json.dumps(result, indent=2, ensure_ascii=False))
         sys.exit(0 if result.get("ok") else 1)
 

@@ -42,6 +42,24 @@
       "summary": "Commit every change in the conversation separately"
     },
     {
+      "id": "proto",
+      "name": "Proto",
+      "group": "workspace",
+      "required": false,
+      "source": "assets/conventions/proto.md",
+      "heading": "## Proto",
+      "summary": "Product prototype authoring, products/{prototype,design,fspec} layout, drafts & brand assets"
+    },
+    {
+      "id": "play",
+      "name": "Play",
+      "group": "workspace",
+      "required": false,
+      "source": "assets/conventions/play.md",
+      "heading": "## Play",
+      "summary": "Zero-ceremony runnable demo, self-contained realistic mocks, free UI iteration, play branch isolation"
+    },
+    {
       "id": "karpathy",
       "name": "Karpathy",
       "group": "engineering",
@@ -193,11 +211,32 @@
       "prefix": "superpowers-"
     }
   },
-  "proto_template": {
-    "worktree": ".worktrees/proto",
-    "source": "assets/templates/proto/AGENTS.md",
-    "target": ".worktrees/proto/products/AGENTS.md",
-    "legacy_target": ".worktrees/proto/products/prototype/AGENTS.md"
+  "quick_presets": {
+    "proto": {
+      "branch": "proto",
+      "worktree": ".worktrees/proto",
+      "conventions": [
+        "core",
+        "vibecoding",
+        "proto"
+      ],
+      "isolate_worktree_skills": true,
+      "legacy_remove_paths": [
+        "products/AGENTS.md",
+        "products/prototype/AGENTS.md"
+      ]
+    },
+    "play": {
+      "branch": "play",
+      "worktree": ".worktrees/play",
+      "conventions": [
+        "core",
+        "vibecoding",
+        "play"
+      ],
+      "isolate_worktree_skills": true,
+      "legacy_remove_paths": []
+    }
   },
   "sensitive_defaults": {
     "filenames": [

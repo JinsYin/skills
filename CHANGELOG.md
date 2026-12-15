@@ -8,6 +8,8 @@
 
 ### Added
 
+- **setup-rules 新增 `quick-proto` 与 `quick-play` 工作树快捷指令及技能隔离**：`catalog.json` 新增 `workspace` 分组约定 `proto.md`（由原 `assets/templates/proto/AGENTS.md` 升级至工作树根级规范，同时保留根 `CHANGELOG.md` 与 `products/prototype/CHANGELOG.md` 并清理旧 `products/` 局部 `AGENTS.md`）与 `play.md`（零重流程直出可运行演示、自包含真实感中文 Mock、自由 UI 迭代、豁免根日志与 `play` 分支隔离），分别与 `Core` + `Vibe Coding` 组成 `quick-proto` / `quick-play` 预设；`setup_rules.py` 新增 `quick-inspect`、`quick-plan`（零落盘临时快照预演）与 `quick-apply`（支持原地/复用/挂载已有分支，新建分支时交互选择 `--orphan` 或当前 `HEAD` 基线，继承主仓适配器与默认敏感守卫并在目标分支仅提交受管规范文件），主仓 `auto-update` 自动级联刷新已初始化的 `proto` / `play` 工作树；保持主仓 `.worktreeinclude` 原样服务其他 worktree，同时通过原生 `git worktree add` 绕过复制、目标工作树创建 `.claude/skills/` 阻断 Claude Code 主仓回退穿透、升级 `.cursor/worktrees.json` 排除 `proto|play` 及清理无本地 `skills-lock.json` 的误拷 `.agents/skills/` 实现双向技能隔离；`sensitive-guard.py` 补充主仓未初始化时回退读取当前工作树策略文件，`design.md` 同步改为引导 `setup-rules quick-proto`。
+
 - **setup-rules Antigravity 适配器交互式提问规则**：`gemini.md` 的 `Conversation rules` 新增规则，要求向用户提问、采访或确认（含是非确认）时始终调用 `ask_question` 工具，禁止在纯文本回复中直接发问。
 
 - **nestjs-best-practices HTTP 启动安全加固基线**：新增规则 `stack-http-hardening`（`HIGH`），规定在共享 HTTP 启动函数中禁用 Express `x-powered-by`、挂载零新增依赖的轻量 API 安全响应头中间件（允许 OAuth/SSO 跳转覆写 `Referrer-Policy: no-referrer`、仅在登出接口输出 `Clear-Site-Data`），并收紧 Node `http.Server` 慢速超时满足 `keepAliveTimeout < headersTimeout <= requestTimeout` 且同步将 `connectionsCheckingInterval` 压低至 `< headersTimeout`（`requestTimeout` 仅约束入站请求、不中断流式下载）；`stack-bootstrap`、`SKILL.md`（54 → 55 条）同步更新并重建 `AGENTS.md`（#73）。

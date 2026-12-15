@@ -2,7 +2,8 @@
 """Unified sensitive-access PreToolUse guard for Claude Code, Codex, Cursor, and Antigravity.
 
 Reads project policy from `<main-repo>/.agents/sensitive-access.json` (resolved via
-`git rev-parse --git-common-dir` so worktrees inherit the main checkout's policy) and
+`git rev-parse --git-common-dir` so worktrees inherit the main checkout's policy, falling
+back to the current worktree's `.agents/sensitive-access.json` when main has none) and
 blocks file, search, patch, MCP, shell, and git branch read attempts against protected
 targets. Fails closed on malformed input or broken policy files.
 """
@@ -1088,7 +1089,13 @@ def main() -> None:
         if not main_root:
             emit_pass(agent)
 
+        policy_root = main_root
         policy_path = os.path.join(main_root, POLICY_REL_PATH)
+        if not os.path.isfile(policy_path) and toplevel and toplevel != main_root:
+            alt_policy = os.path.join(toplevel, POLICY_REL_PATH)
+            if os.path.isfile(alt_policy):
+                policy_root = toplevel
+                policy_path = alt_policy
         if not os.path.isfile(policy_path):
             emit_pass(agent)
 
@@ -1096,7 +1103,7 @@ def main() -> None:
             emit_pass(agent)
 
         policy = load_policy(policy_path)
-        ctx = PolicyContext(main_root, common_dir, policy)
+        ctx = PolicyContext(policy_root, common_dir, policy)
 
         cwd_hit = ctx.check_cwd_and_branch(cwd)
         if cwd_hit:
