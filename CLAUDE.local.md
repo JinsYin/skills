@@ -2,31 +2,15 @@
 
 ## Core
 
-### Language
+### General
 
-- Write every user-visible message in Chinese (including progress notes between tool calls and replies after compaction, regardless of English context), keeping AI terms untranslated.
+- Reply in Chinese; keep AI terms untranslated.
+- Ask before deleting or overwriting active edits; reference external dirs only when told.
+- `skills-lock.json` owns installed skills; if present and `.agents/skills/` missing, restore first via `npx skillsw@latest install --clean`.
 
-### Safety
+### Git & Logs
 
-- Ask before delete or overwrite active edits.
-- No reference external dirs unless told.
-
-### Git
-
-- Commit session changes only.
-- Use scoped Conventional Commits with Chinese descriptions, following `caveman-commit` skill rules if installed.
-- Omit `Co-authored-by` trailers.
-- Prefer fast-forward merge then `rebase` to keep history linear.
-- Avoid `git reset --hard`.
-
-### Changelog & Prompts
-
-- Keep root `CHANGELOG.md` using [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-- Log each notable change in Chinese.
-- Cut versions only via `version-release`, which closes `[Unreleased]`.
-- Record prompts to root `PROMPTS.md` (`# PROMPTS`, `| Time | Prompt |`, `YYYY-MM-DD HH:mm`) when required by workflow conventions. Fix typos/formatting only (`<br>` line breaks, list preferred); merge session follow-ups into a single cohesive entry.
-- Commit `PROMPTS.md` with `CHANGELOG.md`, docs, or task changes (prefer docs/changelog commit when code commits separately); commit alone only if no other commit remains, never `--amend` prior commits.
-
-### Skills
-
-- `skills-lock.json` is source of truth for installed skills (may be gitignored). When it exists and `.agents/skills/` missing (fresh clone, new worktree), restore before relying on skills: `skillsw install --clean` (or `./skillsw install --clean`; install [skills-wrapper](https://github.com/JinsYin/skills-wrapper) via `npm i -g skillsw`, `npx skillsw@latest`, or `./skillsw`; fallback `npx skills@latest install -a universal claude-code`).
+- Commit session changes only: scoped Conventional Commits with Chinese descriptions, no `Co-authored-by`.
+- Keep history linear (fast-forward merge, else `rebase`); avoid `git reset --hard`.
+- Log notable changes in Chinese under `[Unreleased]` in root `CHANGELOG.md` in `Keep a Changelog` format; cut versions only via `/version-release`.
+- When workflow requires root `PROMPTS.md` (`# PROMPTS`, `| Time | Prompt |`, `YYYY-MM-DD HH:mm`), log only user-invoked skills/commands (e.g. `/cmd`, `$skill`) or confirmed command suggestions (reconstruct as `/cmd ...`; skip plain chat): distill prompt + in-run answers to concise intent and key choices (`<br>` if multi-line), and commit with docs/changelog or task changes (never `--amend`).
