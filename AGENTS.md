@@ -9,7 +9,7 @@
 
 ## Skill Workflow
 
-Create/edit skill, or edit root `CLAUDE.md`/`AGENTS.md`: follow `write-great-skill` skill (source `skills/write-great-skill/`; installed copy may lag). Project additions:
+Create/edit skill, or edit root `AGENTS.md`: follow `write-great-skill` skill (source `skills/write-great-skill/`; installed copy may lag). Project additions:
 
 - MUST NOT add `evals/` or run skill evals.
 - Ship pushes via `git fetch origin`, `git rebase origin/<branch>` for linear history, then plain `git push`. Rebase conflicts in `CHANGELOG.md`: keep both sides, local entries on top; ask user on any other conflict. Push rejected: fetch, rebase, retry.
