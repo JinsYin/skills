@@ -179,11 +179,16 @@
       "conventions_format": "cursor_mdc"
     },
     "antigravity": {
-      "label": "Antigravity rules (.agent/GEMINI.md)",
+      "label": "Antigravity rules (.agent/rules/conventions.md, .agent/rules/antigravity.md)",
       "group": "agent",
-      "conventions_target": ".agent/GEMINI.md",
-      "conventions_format": "antigravity_gemini",
-      "append_source": "assets/adapters/antigravity/gemini.md"
+      "conventions_target": ".agent/rules/conventions.md",
+      "conventions_format": "antigravity_md",
+      "files": [
+        {
+          "source": "assets/adapters/antigravity/rules/antigravity.md",
+          "target": ".agent/rules/antigravity.md"
+        }
+      ]
     },
     "cursor_general_purpose": {
       "label": "Cursor general-purpose subagent",

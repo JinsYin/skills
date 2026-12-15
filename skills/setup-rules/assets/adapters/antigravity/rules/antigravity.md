@@ -1,3 +1,8 @@
+---
+trigger: always_on
+description: Antigravity conversation and interaction rules
+---
+
 # Antigravity Conventions
 
 ## Conversation rules

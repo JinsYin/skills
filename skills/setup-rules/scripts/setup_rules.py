@@ -49,6 +49,13 @@ CURSOR_CONVENTIONS_FRONTMATTER = (
     "alwaysApply: true\n"
     "---\n\n"
 )
+ANTIGRAVITY_CONVENTIONS_FRONTMATTER = (
+    "---\n"
+    "trigger: always_on\n"
+    "description: Project agent conventions and workflow rules\n"
+    "---\n\n"
+)
+LEGACY_ANTIGRAVITY_GEMINI_REL = ".agent/GEMINI.md"
 SENSITIVE_LIMITATIONS = [
     "Codex project hooks and `.codex/config.toml` require project trust in Codex and apply to new sessions.",
     "Antigravity desktop/IDE requires manually enabling project Strict Mode and project read denial (global `~/.gemini/antigravity-cli/settings.json` is left untouched).",
@@ -318,6 +325,48 @@ def assemble_conventions_markdown(
     return result
 
 
+def _stock_antigravity_conventions_body(catalog: Dict[str, Any]) -> str:
+    ag_files = (catalog.get("adapters", {}).get("antigravity") or {}).get("files") or []
+    for f in ag_files:
+        src = SKILL_DIR / f["source"]
+        if src.is_file():
+            return _strip_leading_frontmatter(src.read_text(encoding="utf-8")).strip()
+    return ""
+
+
+def _extract_h1_block(text: str, target_h1: str) -> Optional[str]:
+    body_text = _strip_leading_frontmatter(text)
+    lines = body_text.splitlines(keepends=True)
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    capturing = False
+    captured: List[str] = []
+    for line in lines:
+        stripped = line.strip()
+        m_fence = FENCE_RE.match(line)
+        if m_fence:
+            marker = m_fence.group(1)
+            if not in_fence:
+                in_fence = True
+                fence_char = marker[0]
+                fence_len = len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_len:
+                in_fence = False
+        if not in_fence and line.startswith("# "):
+            if capturing:
+                break
+            if stripped == target_h1:
+                capturing = True
+                captured.append(line)
+                continue
+        elif capturing:
+            captured.append(line)
+    if not capturing:
+        return None
+    return "".join(captured).strip()
+
+
 def render_agent_conventions(
     aid: str,
     conv_ids: Sequence[str],
@@ -331,9 +380,8 @@ def render_agent_conventions(
         return base_md.encode("utf-8")
     if fmt == "cursor_mdc":
         return (CURSOR_CONVENTIONS_FRONTMATTER + base_md).encode("utf-8")
-    if fmt == "antigravity_gemini":
-        ag_extra = (SKILL_DIR / acfg["append_source"]).read_text(encoding="utf-8").strip("\n")
-        return (base_md + "\n" + ag_extra + "\n").encode("utf-8")
+    if fmt == "antigravity_md":
+        return (ANTIGRAVITY_CONVENTIONS_FRONTMATTER + base_md).encode("utf-8")
     raise ValueError(f"Adapter `{aid}` does not render standalone file bytes (format={fmt})")
 
 
@@ -991,7 +1039,7 @@ def narrow_whole_agent_dir_gitignore(
     existing_text: Optional[str],
     replacement_entry: Optional[str],
 ) -> Tuple[Optional[str], bool]:
-    """Replace legacy whole-dir `.agent/` ignore lines so `.agent/GEMINI.md` stays Git-trackable."""
+    """Replace legacy whole-dir `.agent/` ignore lines so `.agent/rules/` stays Git-trackable."""
     if not existing_text:
         return existing_text, False
     raw_lines = existing_text.splitlines()
@@ -1643,10 +1691,12 @@ def inspect_project_rules_state(root: Path, catalog: Dict[str, Any]) -> Dict[str
                         installed_base_agents.append(aid)
                         source_texts.append(dev_inst)
             else:
-                if dst.is_file():
+                has_extra_files = any((root / f["target"]).is_file() for f in acfg.get("files", []))
+                if dst.is_file() or has_extra_files:
                     installed_adapters.append(aid)
                     installed_base_agents.append(aid)
-                    source_texts.append(dst.read_text(encoding="utf-8", errors="replace"))
+                    if dst.is_file():
+                        source_texts.append(dst.read_text(encoding="utf-8", errors="replace"))
         else:
             if any((root / f["target"]).is_file() for f in acfg.get("files", [])):
                 installed_adapters.append(aid)
@@ -1655,6 +1705,20 @@ def inspect_project_rules_state(root: Path, catalog: Dict[str, Any]) -> Dict[str
     has_claude_local = claude_local_path.is_file()
     has_claude_md = (root / "CLAUDE.md").is_file()
     has_root_gemini = (root / "GEMINI.md").is_file()
+    legacy_ag_gemini_path = root / LEGACY_ANTIGRAVITY_GEMINI_REL
+    has_legacy_ag_gemini = legacy_ag_gemini_path.is_file()
+    legacy_ag_gemini_txt = (
+        legacy_ag_gemini_path.read_text(encoding="utf-8", errors="replace") if has_legacy_ag_gemini else ""
+    )
+    legacy_ag_is_managed = has_legacy_ag_gemini and (
+        is_managed_conventions_text(legacy_ag_gemini_txt, catalog)
+        or "# Antigravity Conventions" in legacy_ag_gemini_txt
+    )
+    if legacy_ag_is_managed and "antigravity" not in installed_adapters:
+        installed_adapters.append("antigravity")
+        installed_base_agents.append("antigravity")
+        source_texts.append(legacy_ag_gemini_txt)
+
     agents_md_path = root / "AGENTS.md"
     has_agents_md = agents_md_path.is_file()
     agents_md_is_stub = has_agents_md and is_legacy_agents_stub(
@@ -1666,12 +1730,14 @@ def inspect_project_rules_state(root: Path, catalog: Dict[str, Any]) -> Dict[str
     seen_custom_headings: Set[str] = set()
 
     parse_inputs = list(source_texts)
+    if legacy_ag_is_managed and legacy_ag_gemini_txt not in source_texts:
+        parse_inputs.append(legacy_ag_gemini_txt)
     if has_claude_local:
         parse_inputs.append(claude_local_path.read_text(encoding="utf-8", errors="replace"))
 
     for idx, txt in enumerate(parse_inputs):
         m_ids, c_secs = parse_conventions_text(txt, catalog)
-        # Only take convention IDs from legacy CLAUDE.local.md when no new agent convention target is installed yet.
+        # Only take convention IDs from legacy fallback files when no live agent convention target is installed yet.
         if idx < len(source_texts) or not source_texts:
             matched_union.update(m_ids)
         for h, body in c_secs:
@@ -1691,6 +1757,8 @@ def inspect_project_rules_state(root: Path, catalog: Dict[str, Any]) -> Dict[str
         legacy_files.append("AGENTS.md")
     if has_root_gemini:
         legacy_files.append("GEMINI.md")
+    if has_legacy_ag_gemini and (legacy_ag_is_managed or "antigravity" in installed_adapters):
+        legacy_files.append(LEGACY_ANTIGRAVITY_GEMINI_REL)
 
     return {
         "initialized": initialized,
@@ -1705,6 +1773,7 @@ def inspect_project_rules_state(root: Path, catalog: Dict[str, Any]) -> Dict[str
             "has_claude_local": has_claude_local,
             "has_claude_md": has_claude_md,
             "has_root_gemini": has_root_gemini,
+            "has_legacy_agent_gemini": has_legacy_ag_gemini,
             "agents_md_is_stub": agents_md_is_stub,
         },
     }
@@ -1782,9 +1851,7 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
 
     for aid in installed_adapters:
         acfg = catalog["adapters"][aid]
-        if acfg.get("group") == "agent":
-            if acfg.get("conventions_format") == "codex_toml":
-                continue
+        if acfg.get("group") == "agent" and acfg.get("conventions_format") != "codex_toml":
             rel_t = acfg["conventions_target"]
             dst = root / rel_t
             exp_b = render_agent_conventions(aid, installed_convs or ["core"], catalog, custom_sections)
@@ -1792,7 +1859,6 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
                 drift.append({"path": rel_t, "status": "missing"})
             elif dst.read_bytes() != exp_b:
                 drift.append({"path": rel_t, "status": "outdated"})
-            continue
 
         for f in acfg.get("files", []):
             dst = root / f["target"]
@@ -1908,7 +1974,7 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
                 "kind": "migrate_legacy_root_docs",
                 "files": legacy_root_docs["files"],
                 "summary": (
-                    f"Migrate legacy root files ({', '.join(legacy_root_docs['files'])}) "
+                    f"Migrate legacy rule files ({', '.join(legacy_root_docs['files'])}) "
                     "to per-agent rules and a single root `AGENTS.md`."
                 ),
             }
@@ -2588,7 +2654,7 @@ def build_plan(
     elif gt_mode != "skip":
         errors.append(f"Unknown git_tracking mode: `{gt_mode}`")
 
-    # Single-pass .gitignore merge (including narrowing legacy whole-dir `.agent/` when `.agent/GEMINI.md` is managed)
+    # Single-pass .gitignore merge (including narrowing legacy whole-dir `.agent/` when `.agent/rules/` is managed)
     gi_path = root / ".gitignore"
     gi_existing = gi_path.read_text(encoding="utf-8") if gi_path.is_file() else None
     gi_working = gi_existing
@@ -2738,17 +2804,17 @@ def build_plan(
     if migrate_legacy_root and claude_local_p.is_file():
         plan_delete("CLAUDE.local.md", claude_local_p, "migrated to agent adapter rules")
 
+    stock_ag_body = _stock_antigravity_conventions_body(catalog)
+
     if migrate_legacy_root and root_gemini_p.is_file() and "GEMINI.md" not in explicit_remove_set:
-        stock_gemini = (SKILL_DIR / "assets/adapters/antigravity/gemini.md").read_bytes()
-        raw_gemini = root_gemini_p.read_bytes()
-        gemini_txt = raw_gemini.decode("utf-8", errors="replace")
-        if raw_gemini == stock_gemini:
-            plan_delete("GEMINI.md", root_gemini_p, "migrated to .agent/GEMINI.md")
+        gemini_txt = root_gemini_p.read_text(encoding="utf-8", errors="replace")
+        if _strip_leading_frontmatter(gemini_txt).strip() == stock_ag_body:
+            plan_delete("GEMINI.md", root_gemini_p, "migrated to .agent/rules/antigravity.md")
         elif "# Antigravity Conventions" in gemini_txt:
             plan_delete(
                 "GEMINI.md",
                 root_gemini_p,
-                "migrated modified root GEMINI.md to .agent/GEMINI.md",
+                "migrated modified root GEMINI.md to .agent/rules/antigravity.md",
                 is_conflict=(not tolerant),
             )
         else:
@@ -2756,6 +2822,44 @@ def build_plan(
                 "GEMINI.md",
                 "Root `GEMINI.md` has custom content without `# Antigravity Conventions`; merge manually and pass `GEMINI.md` in `remove_paths`.",
             )
+
+    agent_gemini_p = root / LEGACY_ANTIGRAVITY_GEMINI_REL
+    if (
+        migrate_legacy_root
+        and agent_gemini_p.is_file()
+        and LEGACY_ANTIGRAVITY_GEMINI_REL not in explicit_remove_set
+    ):
+        ag_txt = agent_gemini_p.read_text(encoding="utf-8", errors="replace")
+        ag_managed = is_managed_conventions_text(ag_txt, catalog)
+        ag_h1_block = _extract_h1_block(ag_txt, "# Antigravity Conventions")
+        ag_only_stock = _strip_leading_frontmatter(ag_txt).strip() == stock_ag_body
+        ag_targets = {
+            catalog["adapters"]["antigravity"]["conventions_target"],
+            *(f["target"] for f in catalog["adapters"]["antigravity"].get("files", [])),
+        }
+        ag_explicitly_removed = ("antigravity" not in adapters) and bool(ag_targets & explicit_remove_set)
+        if not ag_managed and ag_h1_block is None:
+            if "antigravity" in adapters:
+                record_error(
+                    LEGACY_ANTIGRAVITY_GEMINI_REL,
+                    f"`{LEGACY_ANTIGRAVITY_GEMINI_REL}` has custom content without `# Agent Conventions` or `# Antigravity Conventions`; merge manually and pass `{LEGACY_ANTIGRAVITY_GEMINI_REL}` in `remove_paths`.",
+                )
+        else:
+            _, ag_custom_secs = parse_conventions_text(ag_txt, catalog)
+            ag_h1_is_stock = (ag_h1_block is None) or (ag_h1_block == stock_ag_body)
+            custom_preserved = (not ag_custom_secs) or (
+                preserve_custom and any(aid in base_agents for aid in adapters)
+            )
+            ag_rules_retained = (ag_h1_block is None) or ("antigravity" in adapters) or ag_explicitly_removed
+            if (ag_managed or ag_only_stock) and ag_h1_is_stock and custom_preserved and ag_rules_retained:
+                plan_delete(LEGACY_ANTIGRAVITY_GEMINI_REL, agent_gemini_p, "migrated to .agent/rules/")
+            else:
+                plan_delete(
+                    LEGACY_ANTIGRAVITY_GEMINI_REL,
+                    agent_gemini_p,
+                    "migrated modified .agent/GEMINI.md to .agent/rules/",
+                    is_conflict=(not tolerant),
+                )
 
     # 8. Explicit removals (interactive `update` / `quick-*`, confirmed by user)
     for clean_rm, dst_rm in validated_remove_paths:
@@ -2986,6 +3090,13 @@ def execute_plan(
             if dst.is_file():
                 dst.unlink()
                 deleted.append(op["path"])
+                parent = dst.parent
+                while parent != root and parent.is_dir():
+                    try:
+                        parent.rmdir()
+                    except OSError:
+                        break
+                    parent = parent.parent
             continue
         write_bytes(dst, op["content"], executable=bool(op["executable"]))
         written.append(op)

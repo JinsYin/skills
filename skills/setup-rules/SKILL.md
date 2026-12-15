@@ -5,7 +5,7 @@ description: "Install or update project agent conventions, tool adapters, and se
 
 # setup-rules
 
-Assemble, never author. `assets/catalog.json` owns convention order, summaries, agent adapters, Cursor extras, subagent bundles, quick worktree presets, and sensitive defaults. Root keeps only `AGENTS.md` (`# Project Conventions`); `# Agent Conventions` writes per selected base agent (`claude` → `.claude/rules/conventions.md`, `codex` → `.codex/config.toml` `developer_instructions`, `cursor` → `.cursor/rules/conventions.mdc`, `antigravity` → `.agent/GEMINI.md` with `# Antigravity Conventions` appended). Run all inspection, planning, assembly, config merging, legacy migration, Git sync, and validation via `python3 <skill-dir>/scripts/setup_rules.py` (never hand-merge target configs).
+Assemble, never author. `assets/catalog.json` owns convention order, summaries, agent adapters, Cursor extras, subagent bundles, quick worktree presets, and sensitive defaults. Root keeps only `AGENTS.md` (`# Project Conventions`); `# Agent Conventions` writes per selected base agent (`claude` → `.claude/rules/conventions.md`, `codex` → `.codex/config.toml` `developer_instructions`, `cursor` → `.cursor/rules/conventions.mdc`, `antigravity` → `.agent/rules/conventions.md` + `.agent/rules/antigravity.md` `# Antigravity Conventions`). Run all inspection, planning, assembly, config merging, legacy migration, Git sync, and validation via `python3 <skill-dir>/scripts/setup_rules.py` (never hand-merge target configs).
 
 | Mode | Behavior |
 |---|---|
@@ -53,15 +53,15 @@ Ask Round 2 only for triggered branches:
 
 Ask how user wants to proceed: refresh/migrate installed only, apply suggested additions + refresh, or customize (add/remove conventions, agent adapters, Cursor extras, sensitive targets, Git tracking). Legacy `CLAUDE.local.md` migration defaults to all 4 base agents unless user customizes. Clarify ambiguous custom items before planning.
 
-**3. Plan & Confirm.** Run `plan --config-stdin` with `preserve_custom_sections: true`, `ensure_root_docs: false` (unless user asks to bootstrap missing `AGENTS.md`), `git_tracking.mode: "skip"` (`"default"` when user opts into Git sync or legacy migration adds tool dirs with `skills-lock.json`), and `remove_paths` for deselected file adapters (`.claude/rules/conventions.md`, `.cursor/rules/conventions.mdc`, `.agent/GEMINI.md`, Cursor extras; omit `.codex/config.toml`—deselecting `codex` strips managed `developer_instructions`). Confirm manifest, conflicts, and deletions before writing.
+**3. Plan & Confirm.** Run `plan --config-stdin` with `preserve_custom_sections: true`, `ensure_root_docs: false` (unless user asks to bootstrap missing `AGENTS.md`), `git_tracking.mode: "skip"` (`"default"` when user opts into Git sync or legacy migration adds tool dirs with `skills-lock.json`), and `remove_paths` for deselected file adapters (`.claude/rules/conventions.md`, `.cursor/rules/conventions.mdc`, `.agent/rules/conventions.md`, `.agent/rules/antigravity.md`, Cursor extras; omit `.codex/config.toml`—deselecting `codex` strips managed `developer_instructions`). Confirm manifest, conflicts, and deletions before writing.
 
 **4. Apply & Report.** Run `apply --config-stdin [--overwrite | --overwrite-paths <p1,p2>]`. Report as Setup 4, plus `kept_custom_h2_sections` and any `deleted` files.
 
 ## Auto-update (`setup-rules auto-update`)
 
-Refresh installed items from current assets without asking: pre-authorizes overwrites, legacy root migration (`CLAUDE.local.md` → all 4 base agents; `CLAUDE.md` promoted over `@CLAUDE*` stub to `AGENTS.md`; root `GEMINI.md` → `.agent/GEMINI.md`; legacy root files deleted), and legacy sensitive-access auto-upgrade (including `~/` global shim when sensitive access installed). Skips interview and fresh `AGENTS.md` bootstrap.
+Refresh installed items from current assets without asking: pre-authorizes overwrites, legacy rule migration (`CLAUDE.local.md` → all 4 base agents; `CLAUDE.md` promoted over `@CLAUDE*` stub to `AGENTS.md`; root `GEMINI.md` & `.agent/GEMINI.md` → `.agent/rules/conventions.md` + `.agent/rules/antigravity.md`; legacy files deleted), and legacy sensitive-access auto-upgrade (including `~/` global shim when sensitive access installed). Skips interview and fresh `AGENTS.md` bootstrap.
 
-**1. Run.** `python3 <skill-dir>/scripts/setup_rules.py auto-update [--root <path>]` (stops if `initialized` false; keeps unmatched H2 sections appended last; skips and reports unparseable configs, custom `AGENTS.md`/`GEMINI.md` conflicts, or incompatible Codex policies).
+**1. Run.** `python3 <skill-dir>/scripts/setup_rules.py auto-update [--root <path>]` (stops if `initialized` false; keeps unmatched H2 sections appended last; skips and reports unparseable configs, custom `AGENTS.md`/`GEMINI.md`/`.agent/GEMINI.md` conflicts, or incompatible Codex policies).
 
 **2. Report.** Summarize `written`, `unchanged`, `deleted`, `kept_custom_h2_sections`, `migrated_legacy_root_docs`, `migrated_legacy_sensitive`, `worktree_updates` (when `proto`/`play` worktrees exist), `skipped_errors`, `validation`, and `limitations`.
 
