@@ -18,6 +18,8 @@
 
 ### Changed
 
+- **setup-rules Antigravity 适配器改为 `.agent/rules/` 双文件拆分输出**：Antigravity 规则由合并写入 `.agent/GEMINI.md` 改为拆分写入 `.agent/rules/conventions.md`（组装 `# Agent Conventions`）与 `.agent/rules/antigravity.md`（`# Antigravity Conventions`，原 `assets/adapters/antigravity/gemini.md` 迁移至 `assets/adapters/antigravity/rules/antigravity.md`），两文件均声明 `trigger: always_on` frontmatter；`setup_rules.py` 支持自动识别存量 `.agent/GEMINI.md`、保留自定义 H2 段落迁移至 `.agent/rules/` 并清理旧文件与空目录（遇到非受管自定义内容则报错跳过）。
+
 - **setup-rules 约定规则按 4 个 Agent 拆分输出，根目录仅保留单一 `AGENTS.md`**：`catalog.json` 将 `adapters` 重构为 4 个基础 Agent 适配器（`claude` → `.claude/rules/conventions.md`、`codex` → `.codex/config.toml` 顶层 `developer_instructions`、`cursor` → `.cursor/rules/conventions.mdc`、`antigravity` → `.agent/GEMINI.md` 合并 `# Agent Conventions` 与 `# Antigravity Conventions`）及 2 个在勾选 `cursor` 后于 Round 2 追问的可选增强项（`cursor_general_purpose`、`cursor_model_policy`）；项目根目录新装仅初始化单一 `AGENTS.md`（`# Project Conventions`），不再生成 `CLAUDE.local.md`、`CLAUDE.md` 与根 `GEMINI.md`；`setup_rules.py` 支持多行安全 TOML `developer_instructions` 无损合并/剥离、跨格式 H2 解析与自定义段落保留（自动剔除 frontmatter 与 `# Antigravity Conventions` 防止跨端串染），并在 `update` / `auto-update` 中自动将存量 `CLAUDE.local.md` 迁移至全部 4 个基础 Agent、将 `CLAUDE.md` 覆盖 `@CLAUDE*` 引用桩提升为根 `AGENTS.md`（若与非桩自定义 `AGENTS.md` 内容冲突则保留不覆盖）、收窄 `.gitignore` 中历史整目录 `.agent/` 为 `/.agent/skills/` 并清理旧根文件；`self-improve` 与 `write-great-skill` 同步更新规则文件引用。
 
 - **setup-rules 合并精炼 Core 约定并重构 `PROMPTS.md` 记录规则**：`core.md` 由原 5 个子标题收拢为 `### General` 与 `### Git & Logs` 两大块并移除全部外链，技能恢复指令直接统一为 `npx skillsw@latest install --clean`（`SKILL.md` 同步更新引用），提交规范去除 `caveman-commit` 提示并将版本发布入口写明为 `/version-release`（`Keep a Changelog` 格式）；`PROMPTS.md` 改为仅记录用户显式调用的 Skill 或 Command 以及确认执行的建议命令（还原为 `/cmd ...`，跳过普通对话），并将提示词与同轮问答提炼为精简意图与关键决策，解决原 `Fix typos/formatting only` 导致大段原文堆砌与普通对话误记的问题。
@@ -37,6 +39,10 @@
 - **addyspec `debug` 修复前先确认方案**：`SKILL.md` 的 `Dispatch` 第 4 步恢复 `local` 行遵循 `Supplements` 并将 `Supplements` 范围扩展至全部命令，新增 `debug` 补充规则——先汇报根因与修复选项，除非用户明确要求直接修复，否则等待确认后再修改文件或提交。
 
 - **addyspec `fast` 范围检查先按路径/grep 止损**：收紧 `skills/addyspec/references/fast.md` 第 2 步，要求先仅凭 grep 与路径评估受影响文件数、在通过护栏前推迟整文件读取与其他 skill 加载，并在超护栏时立即停止建议升级 `/addyspec quick`、`Within guardrails` 分支再检查目标文件 `git status --short`，避免超范围升级回合重复膨胀为高 Token 探索。
+
+### Removed
+
+- **移除项目根目录 `skillsw` 包装脚本**：删除根目录 `./skillsw`，根 `AGENTS.md` 与 `self-improve` 统一改用 `npx skillsw@latest`。
 
 ### Fixed
 
@@ -152,6 +158,10 @@
 
 - **setup-rules 移除静态 Ponytail 规则**：删除 `assets/conventions/ponytail.md`，从固定约定顺序与安装问答中移除，避免 `CLAUDE.local.md` 全量常驻消耗上下文；改由独立技能（`DietrichGebert/ponytail`）在各 SDD 流程的关键节点按需调用。
 
+### Removed
+
+- **移除项目根目录 `skillsw` 包装脚本**：删除根目录 `./skillsw`，根 `AGENTS.md` 与 `self-improve` 统一改用 `npx skillsw@latest`。
+
 ### Fixed
 
 - **self-improve digest 按段统计 skill 开销**：`[skill-cost]`/`HEAVY-SKILL` 从每次 skill 调用记到下一个 skill 或本轮结束，同一轮的多个 skill 不再各自背上整轮开销而误报 HEAVY-SKILL。
@@ -221,6 +231,10 @@
 - **design-to-code 事实来源**：明确技术栈、DESIGN.md、原型与交互规范各自的权威来源。
 - **design-to-code 英文化**：正文改为英文，精简 description。
 
+### Removed
+
+- **移除项目根目录 `skillsw` 包装脚本**：删除根目录 `./skillsw`，根 `AGENTS.md` 与 `self-improve` 统一改用 `npx skillsw@latest`。
+
 ### Fixed
 
 - **design-to-code、version-release 可被 skills CLI 识别**：修正 `description` 的 YAML 写法，`npx skills add jinsyin/skills` 不再跳过这两个 skill。
@@ -241,6 +255,10 @@
 - **规则库整理**：整合前端与后台 UI/UX 规则，移除重复内容，精炼技能描述和规则编译脚本。
 - **setup-rules Git 跟踪提示**：补充 Antigravity `.agent` 目录的提交选择说明。
 - **BREAKING**：旧技能名 `to-raw-requirements`、`product-spec`、`to-md` 需分别迁移到 `ideate`、`product-spec-generate`、`doc-to-md`。
+
+### Removed
+
+- **移除项目根目录 `skillsw` 包装脚本**：删除根目录 `./skillsw`，根 `AGENTS.md` 与 `self-improve` 统一改用 `npx skillsw@latest`。
 
 ### Fixed
 
@@ -326,6 +344,10 @@
 - **Spring Boot 最佳实践演进**：沉淀多形态部署迁移分层规则，修正 overlay 分叉判据并补充迁移不可变规则。
 - **SDD 与 GSD 工作流解耦**：解耦 SDD 规则集及 `spec-triage` 对 GSD 工作流的强绑定，通用化高频文档与产物路径判定。
 - **Marketplace 清简**：移除全量合集 `jinsyin-skills` plugin，只保留 `gsx` 与 `sdd` 两个独立 plugin，marketplace 名称统一简化为 `jinsyin`。
+
+### Removed
+
+- **移除项目根目录 `skillsw` 包装脚本**：删除根目录 `./skillsw`，根 `AGENTS.md` 与 `self-improve` 统一改用 `npx skillsw@latest`。
 
 ### Fixed
 
