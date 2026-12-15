@@ -233,7 +233,12 @@ def is_legacy_agents_stub(text: str) -> bool:
 def parse_conventions_text(text: str, catalog: Dict[str, Any]) -> Tuple[List[str], List[Tuple[str, str]]]:
     """Return (matched_convention_ids_in_catalog_order, [(h2_heading, section_text), ...])."""
     body_text = _strip_leading_frontmatter(text)
-    heading_to_id = {c["heading"]: c["id"] for c in catalog["conventions"]}
+    heading_to_id: Dict[str, str] = {}
+    for c in catalog["conventions"]:
+        heading_to_id[c["heading"]] = c["id"]
+        for lh in c.get("legacy_headings") or []:
+            heading_to_id[lh] = c["id"]
+    dropped_headings = set(catalog.get("legacy_dropped_headings") or [])
     lines = body_text.splitlines(keepends=True)
 
     sections: List[Tuple[str, List[str]]] = []
@@ -278,6 +283,8 @@ def parse_conventions_text(text: str, catalog: Dict[str, Any]) -> Tuple[List[str
     matched_set: Set[str] = set()
     custom_sections: List[Tuple[str, str]] = []
     for heading, sec_lines in sections:
+        if heading in dropped_headings:
+            continue
         conv_id = heading_to_id.get(heading)
         if conv_id:
             matched_set.add(conv_id)
@@ -474,13 +481,14 @@ def git_ref_exists(root: Path, ref: str) -> bool:
 
 def isolated_preset_targets(catalog: Dict[str, Any]) -> Tuple[Set[str], Set[str]]:
     branches: Set[str] = set()
-    conv_ids: Set[str] = set()
-    for mode_id, pcfg in (catalog.get("quick_presets") or {}).items():
+    worktrees: Set[str] = set()
+    for _, pcfg in (catalog.get("quick_presets") or {}).items():
         if pcfg.get("isolate_worktree_skills"):
             if pcfg.get("branch"):
                 branches.add(str(pcfg["branch"]))
-            conv_ids.add(mode_id)
-    return branches, conv_ids
+            if pcfg.get("worktree"):
+                worktrees.add(str(pcfg["worktree"]).strip("/"))
+    return branches, worktrees
 
 
 def is_isolated_skills_workspace(
@@ -489,11 +497,19 @@ def is_isolated_skills_workspace(
     conv_ids: Sequence[str],
     catalog: Dict[str, Any],
 ) -> bool:
-    iso_branches, iso_convs = isolated_preset_targets(catalog)
-    if any(cid in iso_convs for cid in conv_ids):
-        return True
+    _ = conv_ids
+    iso_branches, iso_worktrees = isolated_preset_targets(catalog)
     br = current_git_branch(root, is_git)
-    return bool(br and br in iso_branches)
+    if br and br in iso_branches:
+        return True
+    if is_git:
+        main_root = resolve_main_root(root, is_git)
+        root_res = root.resolve()
+        if root_res != main_root:
+            for wt_rel in iso_worktrees:
+                if root_res == (main_root / wt_rel).resolve():
+                    return True
+    return False
 
 
 def check_protected_git_exposure(root: Path, is_git: bool, policy: Dict[str, Any]) -> List[str]:
@@ -1831,7 +1847,7 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
                 "initialized": wt_init,
                 "legacy_files": legacy_hits,
             }
-    proto_wt_exists = bool((quick_worktrees.get("proto") or {}).get("worktree_exists", False))
+    proto_wt_exists = bool((quick_worktrees.get("prototype") or {}).get("worktree_exists", False))
 
     sensitive_state = detect_sensitive_state(root, installed_convs, catalog)
     global_shim = inspect_global_shim(home)
@@ -2006,16 +2022,16 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
                         "summary": f"Install Superpowers subagents for `{tool}` (`.{tool}/` exists).",
                     }
                 )
-    proto_qw = quick_worktrees.get("proto") or {}
-    if "design" in installed_convs and proto_qw.get("worktree_exists") and (
+    proto_qw = quick_worktrees.get("prototype") or {}
+    if "prototype" in installed_convs and proto_qw.get("worktree_exists") and (
         not proto_qw.get("initialized") or proto_qw.get("legacy_files")
     ):
         suggestions.append(
             {
-                "kind": "init_quick_proto",
+                "kind": "init_quick_prototype",
                 "worktree": proto_qw.get("worktree"),
                 "legacy_files": proto_qw.get("legacy_files", []),
-                "summary": "Run `setup-rules quick-proto` to initialize/migrate `proto` worktree conventions and clean legacy files.",
+                "summary": "Run `setup-rules prototype` to initialize/migrate `proto` worktree conventions and clean legacy files.",
             }
         )
     if sensitive_state["mode"] == "legacy":
@@ -2627,7 +2643,7 @@ def build_plan(
         for d in skill_dirs:
             gitignore_entries.append(f"/{d}/skills/")
             declined_dirs.append(f"{d}/skills")
-        if "design" in conventions or "devops" in conventions:
+        if not isolate_skills and ("prototype" in conventions or "devops" in conventions):
             gitignore_entries.append("/.worktrees/")
     elif gt_mode == "custom":
         per_dir = gt_cfg.get("per_dir") or {}
@@ -2649,7 +2665,7 @@ def build_plan(
             else:
                 errors.append(f"Invalid git_tracking choice `{choice}` for `{d}`")
         ignore_wt = gt_cfg.get("ignore_worktrees")
-        if ignore_wt is True or (ignore_wt is None and ("design" in conventions or "devops" in conventions)):
+        if ignore_wt is True or (ignore_wt is None and not isolate_skills and ("prototype" in conventions or "devops" in conventions)):
             gitignore_entries.append("/.worktrees/")
     elif gt_mode != "skip":
         errors.append(f"Unknown git_tracking mode: `{gt_mode}`")
@@ -3269,7 +3285,7 @@ def do_auto_update(
 
 
 # ---------------------------------------------------------------------------
-# QUICK-PROTO / QUICK-PLAY worktree preset engine
+# PROTOTYPE / SHOWCASE worktree preset engine
 # ---------------------------------------------------------------------------
 
 QUICK_STAGE_ROOT_FILES = {
@@ -3365,7 +3381,7 @@ def inspect_quick_target(
     if mode not in presets:
         return {"ok": False, "errors": [f"Unknown quick preset mode `{mode}`."]}
     if not is_git:
-        return {"ok": False, "errors": [f"`quick-{mode}` requires a Git repository (`git init` first)."]}
+        return {"ok": False, "errors": [f"`setup-rules {mode}` requires a Git repository (`git init` first)."]}
 
     preset = presets[mode]
     branch = str(preset["branch"])
@@ -3960,7 +3976,7 @@ def main() -> None:
             sp.add_argument("--config", default=None, help="Path to JSON config file")
             sp.add_argument("--config-stdin", action="store_true", help="Read JSON config from stdin")
         if name in ("quick-inspect", "quick-plan", "quick-apply"):
-            sp.add_argument("--mode", required=True, choices=("proto", "play"), help="Quick worktree preset mode")
+            sp.add_argument("--mode", required=True, choices=("prototype", "showcase"), help="Worktree preset mode")
             sp.add_argument(
                 "--adapters",
                 default=None,

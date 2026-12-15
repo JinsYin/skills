@@ -47,7 +47,7 @@ History needs deltas; consumers need full current state. Handing V1 + V2 to buil
 
 ## Workflow
 
-`$ARGUMENTS`: optional prototype path, default `<products>/prototype/` per Design convention; `<prototype>` below means it.
+`$ARGUMENTS`: optional prototype path, default `<products>/prototype/` per `Prototype` convention; `<prototype>` below means it.
 
 **1. Locate.**
 - `<products>/specs/` without `<products>/fspec/` = legacy product-spec layout: propose `git mv products/specs products/fspec` (in `.worktrees/proto` when used), stop until confirmed.

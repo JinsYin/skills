@@ -11,16 +11,21 @@
       "summary": "Language (Chinese), safety, Git linear history, CHANGELOG & PROMPTS, skills restore"
     },
     {
-      "id": "design",
-      "name": "Design",
-      "group": "engineering",
+      "id": "prototype",
+      "name": "Prototype",
+      "group": "vibecoding",
       "required": false,
-      "source": "assets/conventions/design.md",
-      "heading": "## Design",
-      "summary": "Proto worktree (.worktrees/proto) for prototype/design/fspec, Visual Freeze",
+      "source": "assets/conventions/prototype.md",
+      "heading": "## Prototype",
+      "legacy_headings": [
+        "## Design",
+        "## Proto"
+      ],
+      "summary": "Proto worktree (.worktrees/proto) authoring & products/{prototype,design,fspec}, per-change commits, Visual Freeze",
       "hints": {
         "paths": [
           ".worktrees/proto",
+          "products/prototype",
           "products/design/DESIGN.md",
           "products/fspec"
         ],
@@ -33,31 +38,16 @@
       }
     },
     {
-      "id": "vibecoding",
-      "name": "Vibe Coding",
-      "group": "engineering",
+      "id": "showcase",
+      "name": "Showcase",
+      "group": "vibecoding",
       "required": false,
-      "source": "assets/conventions/vibecoding.md",
-      "heading": "## Vibe Coding",
-      "summary": "Commit every change in the conversation separately"
-    },
-    {
-      "id": "proto",
-      "name": "Proto",
-      "group": "workspace",
-      "required": false,
-      "source": "assets/conventions/proto.md",
-      "heading": "## Proto",
-      "summary": "Product prototype authoring, products/{prototype,design,fspec} layout, drafts & brand assets"
-    },
-    {
-      "id": "play",
-      "name": "Play",
-      "group": "workspace",
-      "required": false,
-      "source": "assets/conventions/play.md",
-      "heading": "## Play",
-      "summary": "Zero-ceremony runnable demo, self-contained realistic mocks, free UI iteration, play branch isolation"
+      "source": "assets/conventions/showcase.md",
+      "heading": "## Showcase",
+      "legacy_headings": [
+        "## Play"
+      ],
+      "summary": "Zero-ceremony runnable demo, self-contained realistic mocks, per-change commits, play branch isolation"
     },
     {
       "id": "karpathy",
@@ -236,14 +226,16 @@
       "prefix": "superpowers-"
     }
   },
+  "legacy_dropped_headings": [
+    "## Vibe Coding"
+  ],
   "quick_presets": {
-    "proto": {
+    "prototype": {
       "branch": "proto",
       "worktree": ".worktrees/proto",
       "conventions": [
         "core",
-        "vibecoding",
-        "proto"
+        "prototype"
       ],
       "isolate_worktree_skills": true,
       "legacy_remove_paths": [
@@ -251,13 +243,12 @@
         "products/prototype/AGENTS.md"
       ]
     },
-    "play": {
+    "showcase": {
       "branch": "play",
       "worktree": ".worktrees/play",
       "conventions": [
         "core",
-        "vibecoding",
-        "play"
+        "showcase"
       ],
       "isolate_worktree_skills": true,
       "legacy_remove_paths": []

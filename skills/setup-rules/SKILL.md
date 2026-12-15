@@ -1,19 +1,19 @@
 ---
 name: setup-rules
-description: "Install or update project agent conventions, tool adapters, and sensitive-access guards: `setup-rules` (initial interactive setup), `setup-rules update` (inspect project, suggest additions/refreshes, adjust interactively), `setup-rules auto-update` (silent refresh after `setup-rules` changes, e.g. Skill Workflow sync), `setup-rules quick-proto` (`proto` worktree prototype preset), `setup-rules quick-play` (`play` worktree demo/vibe-coding preset). Not for hand-editing `AGENTS.md` or rule files."
+description: "Install or update project agent conventions, tool adapters, and sensitive-access guards: `setup-rules` (initial interactive setup), `setup-rules update` (inspect project, suggest additions/refreshes, adjust interactively), `setup-rules auto-update` (silent refresh after `setup-rules` changes, e.g. Skill Workflow sync), `setup-rules prototype` (`proto` worktree prototype preset), `setup-rules showcase` (`play` worktree showcase/demo preset). Not for hand-editing `AGENTS.md` or rule files."
 ---
 
 # setup-rules
 
-Assemble, never author. `assets/catalog.json` owns convention order, summaries, agent adapters, Cursor extras, subagent bundles, quick worktree presets, and sensitive defaults. Root keeps only `AGENTS.md` (`# Project Conventions`); `# Agent Conventions` writes per selected base agent (`claude` → `.claude/rules/conventions.md`, `codex` → `.codex/config.toml` `developer_instructions`, `cursor` → `.cursor/rules/conventions.mdc`, `antigravity` → `.agent/rules/conventions.md` + `.agent/rules/antigravity.md` `# Antigravity Conventions`). Run all inspection, planning, assembly, config merging, legacy migration, Git sync, and validation via `python3 <skill-dir>/scripts/setup_rules.py` (never hand-merge target configs).
+Assemble, never author. `assets/catalog.json` owns convention order, summaries, agent adapters, Cursor extras, subagent bundles, worktree presets, and sensitive defaults. Root keeps only `AGENTS.md` (`# Project Conventions`); `# Agent Conventions` writes per selected base agent (`claude` → `.claude/rules/conventions.md`, `codex` → `.codex/config.toml` `developer_instructions`, `cursor` → `.cursor/rules/conventions.mdc`, `antigravity` → `.agent/rules/conventions.md` + `.agent/rules/antigravity.md` `# Antigravity Conventions`). Run all inspection, planning, assembly, config merging, legacy migration, Git sync, and validation via `python3 <skill-dir>/scripts/setup_rules.py` (never hand-merge target configs).
 
 | Mode | Behavior |
 |---|---|
 | `setup-rules` | Initial/full interactive install |
 | `setup-rules update` | Inspect setup, suggest additions/refreshes/migrations, adjust interactively |
-| `setup-rules auto-update` | Silent asset refresh & legacy root migration (cascades to initialized `proto`/`play` worktrees); no prompts |
-| `setup-rules quick-proto` | Preset `proto` branch/worktree setup (`Core` + `Vibe Coding` + `Proto`), isolated from main `.worktreeinclude` skills, auto-committed |
-| `setup-rules quick-play` | Preset `play` branch/worktree setup (`Core` + `Vibe Coding` + `Play`), isolated from main `.worktreeinclude` skills, auto-committed |
+| `setup-rules auto-update` | Silent asset refresh & legacy root/heading migration (cascades to initialized `proto`/`play` worktrees); no prompts |
+| `setup-rules prototype` | Preset `proto` branch/worktree setup (`Core` + `Prototype`), isolated from main `.worktreeinclude` skills, auto-committed |
+| `setup-rules showcase` | Preset `play` branch/worktree setup (`Core` + `Showcase`), isolated from main `.worktreeinclude` skills, auto-committed |
 
 ## Guardrails
 
@@ -27,10 +27,10 @@ Assemble, never author. `assets/catalog.json` owns convention order, summaries, 
 **1. Inspect.** Run `python3 <skill-dir>/scripts/setup_rules.py inspect [--root <path>]` (user path wins; else git root or cwd). `setup-rules` often runs right after initial skill install when evidence is incomplete: display every catalog option; treat `hints` as lightweight annotations, never hide options.
 
 **2. Interview.** State in one line that `Core` is always included (language, safety, Git, CHANGELOG & PROMPTS, skills restore) and root keeps only `AGENTS.md` (`# Project Conventions`); skip printing `core.md`. Ask at most 4 grouped questions in Round 1:
-1. **Optional conventions** (multi-select): list `engineering` and `sdd` groups from `inspect`'s `catalog.conventions` with summaries.
+1. **Optional conventions** (multi-select): list `vibecoding`, `engineering`, and `sdd` groups from `inspect`'s `catalog.conventions` with summaries.
 2. **Agent adapters** (multi-select, require ≥1): list only `group: "agent"` adapters (`claude`, `codex`, `cursor`, `antigravity`) from `catalog.adapters`.
 3. **Sensitive-access guard**: Default (`.env`, `.env.dev`, `.env.test`, `.env.prod`; + `.worktrees/deploy` & `deploy` branch when `devops` selected), Default + custom opt-outs/additions, or Skip. If `global_shim.status` is `up_to_date`, note already installed; else ask whether to install/refresh recommended `~/` global shim.
-4. **Git tracking**: Default (ignore `skills/` under applicable `.<tool>/`, `.agent/`, `.agents/`; narrow legacy `.agent/` ignore when `antigravity` selected; ignore `/.worktrees/` if `design`/`devops`; sync `.worktreeinclude` and `.cursor/worktrees.json` when `skills-lock.json` exists) or Custom per directory.
+4. **Git tracking**: Default (ignore `skills/` under applicable `.<tool>/`, `.agent/`, `.agents/`; narrow legacy `.agent/` ignore when `antigravity` selected; ignore `/.worktrees/` if `prototype`/`devops`; sync `.worktreeinclude` and `.cursor/worktrees.json` when `skills-lock.json` exists) or Custom per directory.
 
 Ask Round 2 only for triggered branches:
 - `cursor` selected → pick optional `group: "cursor_extra"` adapters (`cursor_general_purpose`, `cursor_model_policy`).
@@ -47,9 +47,9 @@ Ask Round 2 only for triggered branches:
 **1. Inspect.** Run `python3 <skill-dir>/scripts/setup_rules.py inspect [--root <path>]`. If `initialized` false, report uninitialized and offer `setup-rules`.
 
 **2. Review & Ask.** Present compact digest from `inspect`:
-- Installed conventions (plus preserved `custom_h2_sections`), adapters (`agent` + `cursor_extra`), Superpowers bundles, sensitive-access state, `legacy_root_docs`, and `drift`.
+- Installed conventions (legacy `Design`/`Proto`/`Play`/`Vibe Coding` headings auto-mapped to `Prototype`/`Showcase`, plus preserved `custom_h2_sections`), adapters (`agent` + `cursor_extra`), Superpowers bundles, sensitive-access state, `legacy_root_docs`, and `drift`.
 - Inferred `suggestions` (legacy root migration, conventions hinted by `skills-lock.json`/paths, Superpowers bundles for existing `.<tool>/`, uninitialized/legacy `proto` worktree, legacy sensitive migration, missing/outdated `~/` shim, DevOps deploy targets, skills-lock worktree sync).
-- Remaining unselected catalog items (exclude `workspace` group outside `proto`/`play` branches).
+- Remaining unselected catalog items.
 
 Ask how user wants to proceed: refresh/migrate installed only, apply suggested additions + refresh, or customize (add/remove conventions, agent adapters, Cursor extras, sensitive targets, Git tracking). Legacy `CLAUDE.local.md` migration defaults to all 4 base agents unless user customizes. Clarify ambiguous custom items before planning.
 
@@ -59,21 +59,21 @@ Ask how user wants to proceed: refresh/migrate installed only, apply suggested a
 
 ## Auto-update (`setup-rules auto-update`)
 
-Refresh installed items from current assets without asking: pre-authorizes overwrites, legacy rule migration (`CLAUDE.local.md` → all 4 base agents; `CLAUDE.md` promoted over `@CLAUDE*` stub to `AGENTS.md`; root `GEMINI.md` & `.agent/GEMINI.md` → `.agent/rules/conventions.md` + `.agent/rules/antigravity.md`; legacy files deleted), and legacy sensitive-access auto-upgrade (including `~/` global shim when sensitive access installed). Skips interview and fresh `AGENTS.md` bootstrap.
+Refresh installed items from current assets without asking: pre-authorizes overwrites, legacy rule & heading migration (`CLAUDE.local.md` → all 4 base agents; `CLAUDE.md` promoted over `@CLAUDE*` stub to `AGENTS.md`; root `GEMINI.md` & `.agent/GEMINI.md` → `.agent/rules/conventions.md` + `.agent/rules/antigravity.md`; `## Design`/`## Proto` → `## Prototype`, `## Play` → `## Showcase`, `## Vibe Coding` dropped; legacy files deleted), and legacy sensitive-access auto-upgrade (including `~/` global shim when sensitive access installed). Skips interview and fresh `AGENTS.md` bootstrap.
 
 **1. Run.** `python3 <skill-dir>/scripts/setup_rules.py auto-update [--root <path>]` (stops if `initialized` false; keeps unmatched H2 sections appended last; skips and reports unparseable configs, custom `AGENTS.md`/`GEMINI.md`/`.agent/GEMINI.md` conflicts, or incompatible Codex policies).
 
 **2. Report.** Summarize `written`, `unchanged`, `deleted`, `kept_custom_h2_sections`, `migrated_legacy_root_docs`, `migrated_legacy_sensitive`, `worktree_updates` (when `proto`/`play` worktrees exist), `skipped_errors`, `validation`, and `limitations`.
 
-## Quick Worktree Presets (`setup-rules quick-proto` / `setup-rules quick-play`)
+## Worktree Presets (`setup-rules prototype` / `setup-rules showcase`)
 
-**1. Inspect.** Run `python3 <skill-dir>/scripts/setup_rules.py quick-inspect --mode <proto|play> [--root <path>]`. Runs in-place on `<branch>`, reuses existing `<branch>` worktree, or targets `<main-root>/.worktrees/<branch>`.
+**1. Inspect.** Run `python3 <skill-dir>/scripts/setup_rules.py quick-inspect --mode <prototype|showcase> [--root <path>]`. Runs in-place on `<branch>` (`proto` / `play`), reuses existing `<branch>` worktree, or targets `<main-root>/.worktrees/<branch>`.
 
 **2. Ask Base (only when `needs_base_choice` true).** `<branch>` missing locally and on `origin` in repo with commits → ask 1 question: base `<branch>` on `--orphan` (empty branch) or current `HEAD`? Else skip (`default_base` = `orphan` on 0-commit repo).
 
-**3. Plan & Confirm.** Run `python3 <skill-dir>/scripts/setup_rules.py quick-plan --mode <proto|play> [--base <orphan|head>] [--root <path>]` (add `--adapters <a,b>` only on explicit user override; else inherits main checkout adapters—or all 4 base agents when main checkout is uninitialized/legacy—plus `.env*` sensitive guard). Show compact manifest: `worktree` action/base/path, `main_repo_ops` (`/.worktrees/` in `.gitignore`; `.cursor/worktrees.json` `proto|play` exclusion, main `.worktreeinclude` untouched for other worktrees), `conventions`, `adapters`, sensitive targets + `~/` shim + `external_settings`, `skills_isolation` (local `.claude/skills/` dir blocking Claude Code main-checkout fallback, unowned `.agents/skills/` cleanup, no `.worktreeinclude` on `<branch>`), `conflicts`/deletions, and `auto_commit` on `<branch>`. Done when user confirms manifest and every conflict/deletion.
+**3. Plan & Confirm.** Run `python3 <skill-dir>/scripts/setup_rules.py quick-plan --mode <prototype|showcase> [--base <orphan|head>] [--root <path>]` (add `--adapters <a,b>` only on explicit user override; else inherits main checkout adapters—or all 4 base agents when main checkout is uninitialized/legacy—plus `.env*` sensitive guard). Show compact manifest: `worktree` action/base/path, `main_repo_ops` (`/.worktrees/` in `.gitignore`; `.cursor/worktrees.json` `proto|play` exclusion, main `.worktreeinclude` untouched for other worktrees), `conventions`, `adapters`, sensitive targets + `~/` shim + `external_settings`, `skills_isolation` (local `.claude/skills/` dir blocking Claude Code main-checkout fallback, unowned `.agents/skills/` cleanup, no `.worktreeinclude` on `<branch>`), `conflicts`/deletions, and `auto_commit` on `<branch>`. Done when user confirms manifest and every conflict/deletion.
 
-**4. Apply & Report.** Run `python3 <skill-dir>/scripts/setup_rules.py quick-apply --mode <proto|play> [--base <orphan|head>] [--root <path>] [--overwrite | --overwrite-paths <p1,p2>]`. Stop and surface `validation.failures` if `ok` false. Report worktree path & branch, `auto_commit` (`commit`, `message`, `paths`), `main_repo_written`, `skills_isolation` (install worktree-specific skills inside `<target_root>` on demand), protected targets, `validation`, `warnings`, and `limitations`.
+**4. Apply & Report.** Run `python3 <skill-dir>/scripts/setup_rules.py quick-apply --mode <prototype|showcase> [--base <orphan|head>] [--root <path>] [--overwrite | --overwrite-paths <p1,p2>]`. Stop and surface `validation.failures` if `ok` false. Report worktree path & branch, `auto_commit` (`commit`, `message`, `paths`), `main_repo_written`, `skills_isolation` (install worktree-specific skills inside `<target_root>` on demand), protected targets, `validation`, `warnings`, and `limitations`.
 
 ## Config JSON Schema (`plan` / `apply`)
 
@@ -81,7 +81,7 @@ Refresh installed items from current assets without asking: pre-authorizes overw
 
 ```json
 {
-  "conventions": ["core", "design", "devops", "addy"],
+  "conventions": ["core", "prototype", "devops", "addy"],
   "preserve_custom_sections": false,
   "adapters": ["claude", "codex", "cursor", "antigravity", "cursor_general_purpose", "cursor_model_policy"],
   "superpowers_bundles": ["claude", "codex", "cursor"],
