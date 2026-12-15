@@ -95,7 +95,7 @@
       "required": false,
       "source": "assets/conventions/sdd/gsd.md",
       "heading": "## GSD",
-      "summary": "GSD workflow via gsdspec, Ponytail gates, self-improve, PROMPTS tracking",
+      "summary": "GSD workflow via gsdspec, Ponytail gates, self-improve",
       "hints": {
         "skills": [
           "gsdspec"

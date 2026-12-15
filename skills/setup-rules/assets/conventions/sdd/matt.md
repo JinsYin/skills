@@ -3,7 +3,6 @@
 
 - Commit after `/setup-matt-pocock-skills`, `/to-spec`, `/to-tickets`, `/implement`, `/tdd` or `/code-review`.
 - Invoke `/ponytail full` upon `/to-tickets`, `/implement`, `/implement-spec`, `/tdd`, `/code-review` and `/implement` quick tasks.
-- Log prompts to `PROMPTS.md` per Core.
 - Before writing files after `/grill-with-docs`, ask if I have clarifying questions.
 
 ### Spec Pipeline

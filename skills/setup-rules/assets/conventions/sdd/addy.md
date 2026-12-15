@@ -10,4 +10,3 @@
 - First SPEC involves deployment/delivery → split delivery into standalone stage after all business features complete: `spec-driven-development` (`spec/SPEC-delivery.md`) → `planning-and-task-breakdown` → `incremental-implementation`.
 - Active plan lives in `tasks/plan.md`, tasks in `tasks/todo.md`; archive completed pairs to `tasks/done/<module>-plan.md` and `tasks/done/<module>-todo.md`; quick slices live under `tasks/quick/` (`README.md` index, `<YYMMDD-xxx>-<slug>/plan.md` and `summary.md`).
 - In `incremental-implementation`: planned tasks tick `tasks/todo.md` (`- [x]`) and sync `tasks/plan.md` status + summary; quick slices record under `tasks/quick/`, leaving `tasks/plan.md` and `tasks/todo.md` untouched; verify browser tasks via `browser-testing-with-devtools`.
-- Log prompts to `PROMPTS.md` per Core.

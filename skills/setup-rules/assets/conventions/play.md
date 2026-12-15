@@ -9,5 +9,5 @@
 ### UI & Boundary
 
 - Follow `ui-ux-best-practices` when installed; draw from `proto` branch `products/` when available, iterating UI freely without Visual Freeze.
-- Skip root `CHANGELOG.md` and `PROMPTS.md` updates unless requested (overrides Core).
+- Skip root `CHANGELOG.md` updates unless requested (overrides Core).
 - Keep `play` branch isolated for demo exploration; never merge `play` into `main`/`master` unless instructed.

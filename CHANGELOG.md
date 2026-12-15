@@ -20,7 +20,7 @@
 
 - **setup-rules 合并精炼 Core 约定并重构 `PROMPTS.md` 记录规则**：`core.md` 由原 5 个子标题收拢为 `### General` 与 `### Git & Logs` 两大块并移除全部外链，技能恢复指令直接统一为 `npx skillsw@latest install --clean`（`SKILL.md` 同步更新引用），提交规范去除 `caveman-commit` 提示并将版本发布入口写明为 `/version-release`（`Keep a Changelog` 格式）；`PROMPTS.md` 改为仅记录用户显式调用的 Skill 或 Command 以及确认执行的建议命令（还原为 `/cmd ...`，跳过普通对话），并将提示词与同轮问答提炼为精简意图与关键决策，解决原 `Fix typos/formatting only` 导致大段原文堆砌与普通对话误记的问题。
 
-- **setup-rules SDD 约定 `PROMPTS.md` 条目统一引用 Core**：`gsd.md`、`matt.md`、`addy.md`、`superpowers.md` 删除按 `skills-lock.json` 来源与提交时机触发记录的细则，统一精简为 `Log prompts to PROMPTS.md per Core.`，记录范围与格式仅以 Core 为准，避免 `jinsyin/skills` 来源的被动加载技能触发误记。
+- **setup-rules `PROMPTS.md` 记录改为 Core 统一强制**：`core.md` 去掉 `When workflow requires` 前提，所有项目均按 Core 记录 `PROMPTS.md`；`gsd.md`、`matt.md`、`addy.md`、`superpowers.md` 删除按 `skills-lock.json` 来源与提交时机触发记录的条目，`play.md` 不再豁免 `PROMPTS.md`（仍豁免根 `CHANGELOG.md`），`catalog.json` 中 GSD 摘要同步移除 `PROMPTS tracking`，避免 `jinsyin/skills` 来源的被动加载技能触发误记。
 
 - **更新已安装 skills**：通过原生 `skills` CLI 更新 `caveman-compress`，刷新 `skill-creator` 的安装与内容哈希，并为安装清单补齐上游 commit；其余 8 个 skill 已是最新。
 
