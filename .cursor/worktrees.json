@@ -1,0 +1,5 @@
+{
+  "setup-worktree-unix": [
+    "case \"$(git symbolic-ref --short -q HEAD 2>/dev/null || basename \"$PWD\")\" in proto|play) ;; *) [ -d \"$ROOT_WORKTREE_PATH/.agents/skills\" ] && mkdir -p .agents && cp -R \"$ROOT_WORKTREE_PATH/.agents/skills\" .agents/ ;; esac"
+  ]
+}

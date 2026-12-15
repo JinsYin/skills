@@ -1,7 +1,7 @@
 # =============================================================================
 # AI Agent & Skill Tooling / 本地 Agent 运行时与技能安装
 # =============================================================================
-.agent/
+/.agent/skills/
 .superpowers/
 /.drafts/
 # 已安装 skills 由 skills-lock.json 恢复，不入库
@@ -107,3 +107,5 @@ logs/
 *.temp
 .tmp/
 .temp/
+/.codex/skills/
+/.cursor/skills/
