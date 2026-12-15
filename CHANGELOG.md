@@ -158,10 +158,6 @@
 
 - **setup-rules 移除静态 Ponytail 规则**：删除 `assets/conventions/ponytail.md`，从固定约定顺序与安装问答中移除，避免 `CLAUDE.local.md` 全量常驻消耗上下文；改由独立技能（`DietrichGebert/ponytail`）在各 SDD 流程的关键节点按需调用。
 
-### Removed
-
-- **移除项目根目录 `skillsw` 包装脚本**：删除根目录 `./skillsw`，根 `AGENTS.md` 与 `self-improve` 统一改用 `npx skillsw@latest`。
-
 ### Fixed
 
 - **self-improve digest 按段统计 skill 开销**：`[skill-cost]`/`HEAVY-SKILL` 从每次 skill 调用记到下一个 skill 或本轮结束，同一轮的多个 skill 不再各自背上整轮开销而误报 HEAVY-SKILL。
@@ -231,10 +227,6 @@
 - **design-to-code 事实来源**：明确技术栈、DESIGN.md、原型与交互规范各自的权威来源。
 - **design-to-code 英文化**：正文改为英文，精简 description。
 
-### Removed
-
-- **移除项目根目录 `skillsw` 包装脚本**：删除根目录 `./skillsw`，根 `AGENTS.md` 与 `self-improve` 统一改用 `npx skillsw@latest`。
-
 ### Fixed
 
 - **design-to-code、version-release 可被 skills CLI 识别**：修正 `description` 的 YAML 写法，`npx skills add jinsyin/skills` 不再跳过这两个 skill。
@@ -255,10 +247,6 @@
 - **规则库整理**：整合前端与后台 UI/UX 规则，移除重复内容，精炼技能描述和规则编译脚本。
 - **setup-rules Git 跟踪提示**：补充 Antigravity `.agent` 目录的提交选择说明。
 - **BREAKING**：旧技能名 `to-raw-requirements`、`product-spec`、`to-md` 需分别迁移到 `ideate`、`product-spec-generate`、`doc-to-md`。
-
-### Removed
-
-- **移除项目根目录 `skillsw` 包装脚本**：删除根目录 `./skillsw`，根 `AGENTS.md` 与 `self-improve` 统一改用 `npx skillsw@latest`。
 
 ### Fixed
 
@@ -344,10 +332,6 @@
 - **Spring Boot 最佳实践演进**：沉淀多形态部署迁移分层规则，修正 overlay 分叉判据并补充迁移不可变规则。
 - **SDD 与 GSD 工作流解耦**：解耦 SDD 规则集及 `spec-triage` 对 GSD 工作流的强绑定，通用化高频文档与产物路径判定。
 - **Marketplace 清简**：移除全量合集 `jinsyin-skills` plugin，只保留 `gsx` 与 `sdd` 两个独立 plugin，marketplace 名称统一简化为 `jinsyin`。
-
-### Removed
-
-- **移除项目根目录 `skillsw` 包装脚本**：删除根目录 `./skillsw`，根 `AGENTS.md` 与 `self-improve` 统一改用 `npx skillsw@latest`。
 
 ### Fixed
 
