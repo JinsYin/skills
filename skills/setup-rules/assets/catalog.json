@@ -160,8 +160,35 @@
     }
   ],
   "adapters": {
+    "claude": {
+      "label": "Claude Code rules (.claude/rules/conventions.md)",
+      "group": "agent",
+      "conventions_target": ".claude/rules/conventions.md",
+      "conventions_format": "markdown"
+    },
+    "codex": {
+      "label": "Codex rules (.codex/config.toml developer_instructions)",
+      "group": "agent",
+      "conventions_target": ".codex/config.toml",
+      "conventions_format": "codex_toml"
+    },
+    "cursor": {
+      "label": "Cursor rules (.cursor/rules/conventions.mdc)",
+      "group": "agent",
+      "conventions_target": ".cursor/rules/conventions.mdc",
+      "conventions_format": "cursor_mdc"
+    },
+    "antigravity": {
+      "label": "Antigravity rules (.agent/GEMINI.md)",
+      "group": "agent",
+      "conventions_target": ".agent/GEMINI.md",
+      "conventions_format": "antigravity_gemini",
+      "append_source": "assets/adapters/antigravity/gemini.md"
+    },
     "cursor_general_purpose": {
       "label": "Cursor general-purpose subagent",
+      "group": "cursor_extra",
+      "parent_adapter": "cursor",
       "files": [
         {
           "source": "assets/adapters/cursor/agents/general-purpose.md",
@@ -171,6 +198,8 @@
     },
     "cursor_model_policy": {
       "label": "Cursor subagent model/effort adapter",
+      "group": "cursor_extra",
+      "parent_adapter": "cursor",
       "files": [
         {
           "source": "assets/adapters/cursor/rules/subagent-model-policy.mdc",
@@ -183,15 +212,6 @@
         }
       ],
       "cursor_hook_merge": "assets/adapters/cursor/hooks.json"
-    },
-    "antigravity": {
-      "label": "Antigravity adapter (GEMINI.md)",
-      "files": [
-        {
-          "source": "assets/adapters/antigravity/gemini.md",
-          "target": "GEMINI.md"
-        }
-      ]
     }
   },
   "superpowers_bundles": {

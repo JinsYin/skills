@@ -42,6 +42,13 @@ GLOB_META_CHARS = set("*?[{")
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
 TOML_HEADER_RE = re.compile(r"^\s*\[([^\[\]]+)\]\s*(?:#.*)?$")
 TOML_KV_RE = re.compile(r"^\s*(\"[^\"]+\"|'[^']+'|[A-Za-z0-9_-]+)\s*=\s*(.+?)\s*$")
+LEGACY_AGENTS_STUB_LINE_RE = re.compile(r"^@(?:.*/)?CLAUDE(?:\.local)?\.md$")
+CURSOR_CONVENTIONS_FRONTMATTER = (
+    "---\n"
+    "description: Project agent conventions and workflow rules\n"
+    "alwaysApply: true\n"
+    "---\n\n"
+)
 SENSITIVE_LIMITATIONS = [
     "Codex project hooks and `.codex/config.toml` require project trust in Codex and apply to new sessions.",
     "Antigravity desktop/IDE requires manually enabling project Strict Mode and project read denial (global `~/.gemini/antigravity-cli/settings.json` is left untouched).",
@@ -187,17 +194,40 @@ def normalize_policy(raw_policy: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# CLAUDE.local.md H2 parsing & assembly
+# Agent convention rules H2 parsing, assembly & per-agent rendering
 # ---------------------------------------------------------------------------
 
 
-def parse_claude_local(path: Path, catalog: Dict[str, Any]) -> Tuple[List[str], List[Tuple[str, str]]]:
-    """Return (matched_convention_ids_in_catalog_order, [(h2_heading, section_text), ...])."""
-    if not path.is_file():
-        return [], []
-    text = path.read_text(encoding="utf-8")
-    heading_to_id = {c["heading"]: c["id"] for c in catalog["conventions"]}
+def base_agent_adapter_ids(catalog: Dict[str, Any]) -> List[str]:
+    return [aid for aid, acfg in catalog["adapters"].items() if acfg.get("group") == "agent"]
+
+
+def cursor_extra_adapter_ids(catalog: Dict[str, Any]) -> List[str]:
+    return [aid for aid, acfg in catalog["adapters"].items() if acfg.get("group") == "cursor_extra"]
+
+
+def _strip_leading_frontmatter(text: str) -> str:
+    if not text.startswith("---"):
+        return text
     lines = text.splitlines(keepends=True)
+    if not lines or lines[0].strip() != "---":
+        return text
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() == "---":
+            return "".join(lines[idx + 1 :])
+    return text
+
+
+def is_legacy_agents_stub(text: str) -> bool:
+    non_empty = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    return bool(non_empty) and all(bool(LEGACY_AGENTS_STUB_LINE_RE.match(ln)) for ln in non_empty)
+
+
+def parse_conventions_text(text: str, catalog: Dict[str, Any]) -> Tuple[List[str], List[Tuple[str, str]]]:
+    """Return (matched_convention_ids_in_catalog_order, [(h2_heading, section_text), ...])."""
+    body_text = _strip_leading_frontmatter(text)
+    heading_to_id = {c["heading"]: c["id"] for c in catalog["conventions"]}
+    lines = body_text.splitlines(keepends=True)
 
     sections: List[Tuple[str, List[str]]] = []
     cur_heading: Optional[str] = None
@@ -205,6 +235,7 @@ def parse_claude_local(path: Path, catalog: Dict[str, Any]) -> Tuple[List[str], 
     in_fence = False
     fence_char = ""
     fence_len = 0
+    skip_h1_block = False
 
     for line in lines:
         stripped = line.strip()
@@ -217,6 +248,15 @@ def parse_claude_local(path: Path, catalog: Dict[str, Any]) -> Tuple[List[str], 
                 fence_len = len(marker)
             elif marker[0] == fence_char and len(marker) >= fence_len:
                 in_fence = False
+        if not in_fence and line.startswith("# "):
+            if cur_heading is not None:
+                sections.append((cur_heading, cur_lines))
+                cur_heading = None
+                cur_lines = []
+            skip_h1_block = stripped == "# Antigravity Conventions"
+            continue
+        if skip_h1_block:
+            continue
         if not in_fence and line.startswith("## "):
             if cur_heading is not None:
                 sections.append((cur_heading, cur_lines))
@@ -235,33 +275,66 @@ def parse_claude_local(path: Path, catalog: Dict[str, Any]) -> Tuple[List[str], 
         if conv_id:
             matched_set.add(conv_id)
         else:
-            body = "".join(sec_lines).strip("\n")
-            custom_sections.append((heading, body))
+            sec_body = "".join(sec_lines).strip("\n")
+            custom_sections.append((heading, sec_body))
 
     ordered_matched = [c["id"] for c in catalog["conventions"] if c["id"] in matched_set]
     return ordered_matched, custom_sections
 
 
-def assemble_claude_local(
+def parse_conventions_file(path: Path, catalog: Dict[str, Any]) -> Tuple[List[str], List[Tuple[str, str]]]:
+    if not path.is_file():
+        return [], []
+    return parse_conventions_text(path.read_text(encoding="utf-8"), catalog)
+
+
+def is_managed_conventions_text(text: str, catalog: Dict[str, Any]) -> bool:
+    stripped = _strip_leading_frontmatter(text)
+    if "# Agent Conventions" in stripped:
+        return True
+    matched, _ = parse_conventions_text(text, catalog)
+    return bool(matched)
+
+
+def assemble_conventions_markdown(
+    conv_ids: Sequence[str],
+    catalog: Dict[str, Any],
+    custom_sections: Sequence[Tuple[str, str]] = (),
+) -> str:
+    selected = set(conv_ids) | {"core"}
+    chunks: List[str] = []
+    for conv in catalog["conventions"]:
+        if conv["id"] in selected:
+            raw = (SKILL_DIR / conv["source"]).read_text(encoding="utf-8")
+            if chunks and not chunks[-1].endswith("\n"):
+                chunks.append("\n")
+            chunks.append(raw)
+    result = "".join(chunks)
+    if not result.endswith("\n"):
+        result += "\n"
+    for _, body in custom_sections:
+        if body:
+            result += "\n" + body + "\n"
+    return result
+
+
+def render_agent_conventions(
+    aid: str,
     conv_ids: Sequence[str],
     catalog: Dict[str, Any],
     custom_sections: Sequence[Tuple[str, str]] = (),
 ) -> bytes:
-    selected = set(conv_ids) | {"core"}
-    chunks: List[bytes] = []
-    for conv in catalog["conventions"]:
-        if conv["id"] in selected:
-            raw = (SKILL_DIR / conv["source"]).read_bytes()
-            if chunks and not chunks[-1].endswith(b"\n"):
-                chunks.append(b"\n")
-            chunks.append(raw)
-    result = b"".join(chunks)
-    if not result.endswith(b"\n"):
-        result += b"\n"
-    for _, body in custom_sections:
-        if body:
-            result += b"\n" + body.encode("utf-8") + b"\n"
-    return result
+    base_md = assemble_conventions_markdown(conv_ids, catalog, custom_sections)
+    acfg = catalog["adapters"][aid]
+    fmt = acfg.get("conventions_format")
+    if fmt == "markdown":
+        return base_md.encode("utf-8")
+    if fmt == "cursor_mdc":
+        return (CURSOR_CONVENTIONS_FRONTMATTER + base_md).encode("utf-8")
+    if fmt == "antigravity_gemini":
+        ag_extra = (SKILL_DIR / acfg["append_source"]).read_text(encoding="utf-8").strip("\n")
+        return (base_md + "\n" + ag_extra + "\n").encode("utf-8")
+    raise ValueError(f"Adapter `{aid}` does not render standalone file bytes (format={fmt})")
 
 
 # ---------------------------------------------------------------------------
@@ -461,13 +534,113 @@ def _toml_format_key(part: str) -> str:
     return json.dumps(part)
 
 
+def _scan_toml_line_multiline(raw_line: str, in_ml: Optional[str]) -> Optional[str]:
+    """Advance multiline TOML string state (`'''` or `\"\"\"`) across one raw line."""
+    i = 0
+    n = len(raw_line)
+    while i < n:
+        if in_ml is not None:
+            if in_ml == '"""' and raw_line[i] == "\\":
+                i += 2
+                continue
+            q = in_ml[0]
+            if raw_line.startswith(in_ml, i):
+                run_len = 3
+                while i + run_len < n and raw_line[i + run_len] == q and run_len < 5:
+                    run_len += 1
+                i += run_len
+                in_ml = None
+                continue
+            i += 1
+            continue
+
+        ch = raw_line[i]
+        if ch == "#":
+            break
+        if raw_line.startswith('"""', i):
+            in_ml = '"""'
+            i += 3
+            continue
+        if raw_line.startswith("'''", i):
+            in_ml = "'''"
+            i += 3
+            continue
+        if ch == '"':
+            i += 1
+            while i < n:
+                if raw_line[i] == "\\":
+                    i += 2
+                    continue
+                if raw_line[i] == '"':
+                    i += 1
+                    break
+                i += 1
+            continue
+        if ch == "'":
+            i += 1
+            while i < n:
+                if raw_line[i] == "'":
+                    i += 1
+                    break
+                i += 1
+            continue
+        i += 1
+    return in_ml
+
+
+def _strip_toml_inline_comment(val_expr: str) -> str:
+    in_quote: Optional[str] = None
+    i = 0
+    n = len(val_expr)
+    while i < n:
+        ch = val_expr[i]
+        if in_quote == '"':
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == '"':
+                in_quote = None
+            i += 1
+            continue
+        if in_quote == "'":
+            if ch == "'":
+                in_quote = None
+            i += 1
+            continue
+        if ch in ('"', "'"):
+            in_quote = ch
+            i += 1
+            continue
+        if ch == "#":
+            return val_expr[:i].strip()
+        i += 1
+    return val_expr.strip()
+
+
+def _format_toml_string_assignment(key: str, val: str) -> str:
+    k_fmt = _toml_format_key(key)
+    can_multiline_literal = (
+        "'''" not in val
+        and "\r" not in val
+        and not val.endswith("'")
+        and not any(ord(ch) < 32 and ch not in ("\n", "\t") for ch in val)
+    )
+    if can_multiline_literal:
+        return f"{k_fmt} = '''\n{val}'''"
+    return f"{k_fmt} = {json.dumps(val, ensure_ascii=False)}"
+
+
 def _parse_toml_fallback(text: str) -> Dict[str, Any]:
     """Minimal TOML subset parser used only when Python < 3.11 lacks tomllib."""
     root: Dict[str, Any] = {}
     cur_tbl = root
-    for raw_line in text.splitlines():
+    lines = text.splitlines(keepends=True)
+    idx = 0
+    while idx < len(lines):
+        raw_line = lines[idx]
         line = raw_line.strip()
         if not line or line.startswith("#"):
+            idx += 1
             continue
         m_hdr = TOML_HEADER_RE.match(raw_line)
         if m_hdr:
@@ -480,12 +653,46 @@ def _parse_toml_fallback(text: str) -> Dict[str, Any]:
                 if not isinstance(nxt, dict):
                     raise ValueError(f"TOML key conflict at {p}")
                 cur_tbl = nxt
+            idx += 1
             continue
         m_kv = TOML_KV_RE.match(raw_line)
         if not m_kv:
             raise ValueError(f"Unsupported or invalid TOML line: {raw_line}")
         k = _toml_unquote_key(m_kv.group(1))
-        val_raw = m_kv.group(2).split("#", 1)[0].strip()
+        rhs = m_kv.group(2).lstrip()
+        if rhs.startswith("'''") or rhs.startswith('"""'):
+            delim = rhs[:3]
+            eq_pos = raw_line.index("=")
+            after_eq = raw_line[eq_pos + 1 :].lstrip()
+            rest_first = after_eq[3:]
+            ml_state = _scan_toml_line_multiline(rest_first, delim)
+            if ml_state is None:
+                close_pos = rest_first.find(delim)
+                body = rest_first[:close_pos]
+                idx += 1
+            else:
+                chunks = [rest_first]
+                idx += 1
+                while idx < len(lines) and ml_state is not None:
+                    nxt_line = lines[idx]
+                    ml_state = _scan_toml_line_multiline(nxt_line, ml_state)
+                    if ml_state is None:
+                        close_pos = nxt_line.find(delim)
+                        chunks.append(nxt_line[:close_pos])
+                    else:
+                        chunks.append(nxt_line)
+                    idx += 1
+                if ml_state is not None:
+                    raise ValueError(f"Unterminated multiline TOML string for key `{k}`")
+                body = "".join(chunks)
+            if body.startswith("\r\n"):
+                body = body[2:]
+            elif body.startswith("\n"):
+                body = body[1:]
+            cur_tbl[k] = body
+            continue
+
+        val_raw = _strip_toml_inline_comment(m_kv.group(2))
         if val_raw.startswith('"') and val_raw.endswith('"'):
             val: Any = json.loads(val_raw)
         elif val_raw.startswith("'") and val_raw.endswith("'"):
@@ -497,6 +704,7 @@ def _parse_toml_fallback(text: str) -> Dict[str, Any]:
         else:
             val = val_raw
         cur_tbl[k] = val
+        idx += 1
     return root
 
 
@@ -543,22 +751,57 @@ def codex_deny_patterns(policy: Dict[str, Any]) -> List[str]:
     return dedup_preserve(pats)
 
 
-def merge_codex_config_toml(existing_text: Optional[str], policy: Dict[str, Any]) -> Tuple[Optional[bytes], Optional[str]]:
-    patterns = codex_deny_patterns(policy)
+def _find_toml_key_span(blk_lines: Sequence[str], target_key: str) -> Optional[Tuple[int, int]]:
+    in_ml: Optional[str] = None
+    idx = 0
+    while idx < len(blk_lines):
+        raw_line = blk_lines[idx]
+        ml_before = in_ml
+        in_ml = _scan_toml_line_multiline(raw_line, in_ml)
+        if ml_before is None:
+            m_kv = TOML_KV_RE.match(raw_line)
+            if m_kv and _toml_unquote_key(m_kv.group(1)) == target_key:
+                start = idx
+                idx += 1
+                while idx < len(blk_lines) and in_ml is not None:
+                    in_ml = _scan_toml_line_multiline(blk_lines[idx], in_ml)
+                    idx += 1
+                return start, idx
+        idx += 1
+    return None
+
+
+def merge_codex_config_toml(
+    existing_text: Optional[str],
+    policy: Optional[Dict[str, Any]],
+    developer_instructions: Optional[str] = None,
+    remove_managed_dev_instructions: bool = False,
+) -> Tuple[Optional[bytes], Optional[str]]:
+    patterns = codex_deny_patterns(policy) if policy is not None else []
     if existing_text is None:
-        lines = [
-            'default_permissions = "project-edit"',
-            "",
-            "[permissions.project-edit]",
-            'extends = ":workspace"',
-            "",
-            "[permissions.project-edit.filesystem]",
-            "glob_scan_max_depth = 6",
-            "",
-            '[permissions.project-edit.filesystem.":workspace_roots"]',
-        ]
-        for pat in patterns:
-            lines.append(f'{json.dumps(pat)} = "deny"')
+        if policy is None and developer_instructions is None:
+            return None, None
+        lines: List[str] = []
+        if developer_instructions is not None:
+            lines.append(_format_toml_string_assignment("developer_instructions", developer_instructions))
+        if policy is not None:
+            if lines:
+                lines.append("")
+            lines.extend(
+                [
+                    'default_permissions = "project-edit"',
+                    "",
+                    "[permissions.project-edit]",
+                    'extends = ":workspace"',
+                    "",
+                    "[permissions.project-edit.filesystem]",
+                    "glob_scan_max_depth = 6",
+                    "",
+                    '[permissions.project-edit.filesystem.":workspace_roots"]',
+                ]
+            )
+            for pat in patterns:
+                lines.append(f'{json.dumps(pat)} = "deny"')
         rendered = "\n".join(lines) + "\n"
         _, err = parse_toml(rendered)
         if err:
@@ -568,21 +811,19 @@ def merge_codex_config_toml(existing_text: Optional[str], policy: Dict[str, Any]
     data, err = parse_toml(existing_text)
     if err or data is None:
         return None, f"Unparseable `.codex/config.toml`: {err}"
-    posture_err = check_codex_posture(data)
-    if posture_err:
-        return None, posture_err
+    if policy is not None:
+        posture_err = check_codex_posture(data)
+        if posture_err:
+            return None, posture_err
 
-    profile = data.get("default_permissions")
-    if not isinstance(profile, str) or not profile.strip():
-        profile = "project-edit"
-    prof_key = _toml_format_key(profile)
-
-    # Split TOML into (header_parts_or_None, lines) blocks so comments and unrelated keys stay verbatim.
+    # Split TOML into (header_parts_or_None, lines) blocks, ignoring `[...]` inside multiline strings.
     blocks: List[Tuple[Optional[Tuple[str, ...]], List[str]]] = []
     cur_header: Optional[Tuple[str, ...]] = None
     cur_lines: List[str] = []
+    in_ml: Optional[str] = None
     for raw_line in existing_text.splitlines(keepends=True):
-        m_hdr = TOML_HEADER_RE.match(raw_line)
+        m_hdr = TOML_HEADER_RE.match(raw_line) if in_ml is None else None
+        in_ml = _scan_toml_line_multiline(raw_line, in_ml)
         if m_hdr:
             blocks.append((cur_header, cur_lines))
             cur_header = tuple(_toml_key_parts(m_hdr.group(1)))
@@ -591,7 +832,7 @@ def merge_codex_config_toml(existing_text: Optional[str], policy: Dict[str, Any]
             cur_lines.append(raw_line)
     blocks.append((cur_header, cur_lines))
 
-    def find_block(target: Tuple[str, ...]) -> Optional[int]:
+    def find_block(target: Optional[Tuple[str, ...]]) -> Optional[int]:
         for idx, (hdr, _) in enumerate(blocks):
             if hdr == target:
                 return idx
@@ -617,64 +858,98 @@ def merge_codex_config_toml(existing_text: Optional[str], policy: Dict[str, Any]
         lines_out = [header_str + "\n"] + [ln if ln.endswith("\n") else ln + "\n" for ln in body_lines]
         blocks.append((hdr, lines_out))
 
-    # 1. Ensure top-level default_permissions
-    if not isinstance(data.get("default_permissions"), str) or not data.get("default_permissions"):
+    # 0. Manage top-level developer_instructions
+    if developer_instructions is not None:
+        assign_lines = [ln + "\n" for ln in _format_toml_string_assignment("developer_instructions", developer_instructions).splitlines()]
+        top_idx = find_block(None)
+        if top_idx is None:
+            blocks.insert(0, (None, assign_lines + ["\n"]))
+        else:
+            top_blk = blocks[top_idx][1]
+            span = _find_toml_key_span(top_blk, "developer_instructions")
+            if span is not None:
+                top_blk[span[0] : span[1]] = assign_lines
+            else:
+                has_non_empty = any(ln.strip() for ln in top_blk)
+                to_add = ([""] if has_non_empty else []) + [ln.rstrip("\n") for ln in assign_lines]
+                append_lines_to_block(top_idx, to_add)
+    elif remove_managed_dev_instructions:
         top_idx = find_block(None)
         if top_idx is not None:
-            append_lines_to_block(top_idx, [f"default_permissions = {json.dumps(profile)}"])
-        else:
-            blocks.insert(0, (None, [f"default_permissions = {json.dumps(profile)}\n", "\n"]))
+            top_blk = blocks[top_idx][1]
+            span = _find_toml_key_span(top_blk, "developer_instructions")
+            if span is not None:
+                end_rm = span[1]
+                if end_rm < len(top_blk) and top_blk[end_rm].strip() == "":
+                    end_rm += 1
+                del top_blk[span[0] : end_rm]
 
-    # 2. Ensure [permissions.<profile>]
-    prof_hdr = ("permissions", profile)
-    if find_block(prof_hdr) is None and not isinstance((data.get("permissions") or {}).get(profile), dict):
-        add_section(prof_hdr, f"[permissions.{prof_key}]", ['extends = ":workspace"'])
+    if policy is not None:
+        profile = data.get("default_permissions")
+        if not isinstance(profile, str) or not profile.strip():
+            profile = "project-edit"
+        prof_key = _toml_format_key(profile)
 
-    # 3. Ensure [permissions.<profile>.filesystem] glob_scan_max_depth >= 6
-    fs_hdr = ("permissions", profile, "filesystem")
-    fs_data = ((data.get("permissions") or {}).get(profile) or {}).get("filesystem")
-    existing_depth = fs_data.get("glob_scan_max_depth") if isinstance(fs_data, dict) else None
-    need_depth = not (isinstance(existing_depth, int) and existing_depth >= 6)
-    fs_idx = find_block(fs_hdr)
-    if fs_idx is None:
-        if need_depth:
-            add_section(fs_hdr, f"[permissions.{prof_key}.filesystem]", ["glob_scan_max_depth = 6"])
-    elif need_depth:
-        replaced = False
-        for i, ln in enumerate(blocks[fs_idx][1]):
-            m_kv = TOML_KV_RE.match(ln)
-            if m_kv and _toml_unquote_key(m_kv.group(1)) == "glob_scan_max_depth":
-                blocks[fs_idx][1][i] = "glob_scan_max_depth = 6\n"
-                replaced = True
-                break
-        if not replaced:
-            append_lines_to_block(fs_idx, ["glob_scan_max_depth = 6"])
+        # 1. Ensure top-level default_permissions
+        if not isinstance(data.get("default_permissions"), str) or not data.get("default_permissions"):
+            top_idx = find_block(None)
+            if top_idx is not None:
+                append_lines_to_block(top_idx, [f"default_permissions = {json.dumps(profile)}"])
+            else:
+                blocks.insert(0, (None, [f"default_permissions = {json.dumps(profile)}\n", "\n"]))
 
-    # 4. Ensure [permissions.<profile>.filesystem.":workspace_roots"] deny entries
-    ws_hdr = ("permissions", profile, "filesystem", ":workspace_roots")
-    ws_data = fs_data.get(":workspace_roots") if isinstance(fs_data, dict) else None
-    existing_ws = ws_data if isinstance(ws_data, dict) else {}
-    missing_pats = [pat for pat in patterns if existing_ws.get(pat) != "deny"]
+        # 2. Ensure [permissions.<profile>]
+        prof_hdr = ("permissions", profile)
+        if find_block(prof_hdr) is None and not isinstance((data.get("permissions") or {}).get(profile), dict):
+            add_section(prof_hdr, f"[permissions.{prof_key}]", ['extends = ":workspace"'])
 
-    ws_idx = find_block(ws_hdr)
-    if ws_idx is None:
-        if missing_pats or not existing_ws:
-            add_section(
-                ws_hdr,
-                f'[permissions.{prof_key}.filesystem.":workspace_roots"]',
-                [f'{json.dumps(pat)} = "deny"' for pat in patterns if pat not in existing_ws],
-            )
-    elif missing_pats:
-        to_append: List[str] = []
-        for pat in missing_pats:
-            if pat in existing_ws:
-                return None, f"Incompatible Codex config: protected target `{pat}` has non-deny rule `{existing_ws[pat]}`."
-            to_append.append(f'{json.dumps(pat)} = "deny"')
-        if to_append:
-            append_lines_to_block(ws_idx, to_append)
+        # 3. Ensure [permissions.<profile>.filesystem] glob_scan_max_depth >= 6
+        fs_hdr = ("permissions", profile, "filesystem")
+        fs_data = ((data.get("permissions") or {}).get(profile) or {}).get("filesystem")
+        existing_depth = fs_data.get("glob_scan_max_depth") if isinstance(fs_data, dict) else None
+        need_depth = not (isinstance(existing_depth, int) and existing_depth >= 6)
+        fs_idx = find_block(fs_hdr)
+        if fs_idx is None:
+            if need_depth:
+                add_section(fs_hdr, f"[permissions.{prof_key}.filesystem]", ["glob_scan_max_depth = 6"])
+        elif need_depth:
+            replaced = False
+            for i, ln in enumerate(blocks[fs_idx][1]):
+                m_kv = TOML_KV_RE.match(ln)
+                if m_kv and _toml_unquote_key(m_kv.group(1)) == "glob_scan_max_depth":
+                    blocks[fs_idx][1][i] = "glob_scan_max_depth = 6\n"
+                    replaced = True
+                    break
+            if not replaced:
+                append_lines_to_block(fs_idx, ["glob_scan_max_depth = 6"])
+
+        # 4. Ensure [permissions.<profile>.filesystem.":workspace_roots"] deny entries
+        ws_hdr = ("permissions", profile, "filesystem", ":workspace_roots")
+        ws_data = fs_data.get(":workspace_roots") if isinstance(fs_data, dict) else None
+        existing_ws = ws_data if isinstance(ws_data, dict) else {}
+        missing_pats = [pat for pat in patterns if existing_ws.get(pat) != "deny"]
+
+        ws_idx = find_block(ws_hdr)
+        if ws_idx is None:
+            if missing_pats or not existing_ws:
+                add_section(
+                    ws_hdr,
+                    f'[permissions.{prof_key}.filesystem.":workspace_roots"]',
+                    [f'{json.dumps(pat)} = "deny"' for pat in patterns if pat not in existing_ws],
+                )
+        elif missing_pats:
+            to_append: List[str] = []
+            for pat in missing_pats:
+                if pat in existing_ws:
+                    return None, f"Incompatible Codex config: protected target `{pat}` has non-deny rule `{existing_ws[pat]}`."
+                to_append.append(f'{json.dumps(pat)} = "deny"')
+            if to_append:
+                append_lines_to_block(ws_idx, to_append)
 
     rendered = "".join("".join(blk) for _, blk in blocks)
-    if rendered and not rendered.endswith("\n"):
+    if not rendered.strip():
+        return b"", None
+    if not rendered.endswith("\n"):
         rendered += "\n"
     _, check_err = parse_toml(rendered)
     if check_err:
@@ -685,6 +960,9 @@ def merge_codex_config_toml(existing_text: Optional[str], policy: Dict[str, Any]
 # ---------------------------------------------------------------------------
 # Ignore files (.gitignore, .cursorignore, .worktreeinclude)
 # ---------------------------------------------------------------------------
+
+
+LEGACY_WHOLE_AGENT_DIR_IGNORES = {".agent", ".agent/", "/.agent", "/.agent/"}
 
 
 def _ignore_entry_present(existing_lines: Sequence[str], entry: str) -> bool:
@@ -701,6 +979,39 @@ def _ignore_entry_present(existing_lines: Sequence[str], entry: str) -> bool:
         if anchored and s == norm_target:
             return True
     return False
+
+
+def has_whole_agent_dir_gitignore(existing_text: Optional[str]) -> bool:
+    if not existing_text:
+        return False
+    return any(ln.strip() in LEGACY_WHOLE_AGENT_DIR_IGNORES for ln in existing_text.splitlines())
+
+
+def narrow_whole_agent_dir_gitignore(
+    existing_text: Optional[str],
+    replacement_entry: Optional[str],
+) -> Tuple[Optional[str], bool]:
+    """Replace legacy whole-dir `.agent/` ignore lines so `.agent/GEMINI.md` stays Git-trackable."""
+    if not existing_text:
+        return existing_text, False
+    raw_lines = existing_text.splitlines()
+    inserted = _ignore_entry_present(raw_lines, replacement_entry) if replacement_entry else True
+    changed = False
+    out_lines: List[str] = []
+    for ln in raw_lines:
+        if ln.strip() in LEGACY_WHOLE_AGENT_DIR_IGNORES:
+            changed = True
+            if replacement_entry and not inserted:
+                out_lines.append(replacement_entry)
+                inserted = True
+            continue
+        out_lines.append(ln)
+    if not changed:
+        return existing_text, False
+    rendered = "\n".join(out_lines)
+    if existing_text.endswith("\n") or rendered:
+        rendered += "\n"
+    return rendered, True
 
 
 def merge_ignore_file(existing_text: Optional[str], entries: Sequence[str]) -> Tuple[bytes, List[str]]:
@@ -1312,15 +1623,103 @@ def list_superpowers_files(bundle_cfg: Dict[str, str]) -> List[Tuple[Path, str]]
 # ---------------------------------------------------------------------------
 
 
-def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) -> Dict[str, Any]:
-    claude_local_path = root / "CLAUDE.local.md"
-    installed_convs, custom_sections = parse_claude_local(claude_local_path, catalog)
-
-    # Installed adapters
+def inspect_project_rules_state(root: Path, catalog: Dict[str, Any]) -> Dict[str, Any]:
     installed_adapters: List[str] = []
+    installed_base_agents: List[str] = []
+    source_texts: List[str] = []
+
     for aid, acfg in catalog["adapters"].items():
-        if any((root / f["target"]).is_file() for f in acfg["files"]):
-            installed_adapters.append(aid)
+        grp = acfg.get("group")
+        if grp == "agent":
+            fmt = acfg.get("conventions_format")
+            rel_target = acfg["conventions_target"]
+            dst = root / rel_target
+            if fmt == "codex_toml":
+                if dst.is_file():
+                    cdata, cerr = parse_toml(dst.read_text(encoding="utf-8", errors="replace"))
+                    dev_inst = cdata.get("developer_instructions") if (not cerr and isinstance(cdata, dict)) else None
+                    if isinstance(dev_inst, str) and is_managed_conventions_text(dev_inst, catalog):
+                        installed_adapters.append(aid)
+                        installed_base_agents.append(aid)
+                        source_texts.append(dev_inst)
+            else:
+                if dst.is_file():
+                    installed_adapters.append(aid)
+                    installed_base_agents.append(aid)
+                    source_texts.append(dst.read_text(encoding="utf-8", errors="replace"))
+        else:
+            if any((root / f["target"]).is_file() for f in acfg.get("files", [])):
+                installed_adapters.append(aid)
+
+    claude_local_path = root / "CLAUDE.local.md"
+    has_claude_local = claude_local_path.is_file()
+    has_claude_md = (root / "CLAUDE.md").is_file()
+    has_root_gemini = (root / "GEMINI.md").is_file()
+    agents_md_path = root / "AGENTS.md"
+    has_agents_md = agents_md_path.is_file()
+    agents_md_is_stub = has_agents_md and is_legacy_agents_stub(
+        agents_md_path.read_text(encoding="utf-8", errors="replace")
+    )
+
+    matched_union: Set[str] = set()
+    custom_sections: List[Tuple[str, str]] = []
+    seen_custom_headings: Set[str] = set()
+
+    parse_inputs = list(source_texts)
+    if has_claude_local:
+        parse_inputs.append(claude_local_path.read_text(encoding="utf-8", errors="replace"))
+
+    for idx, txt in enumerate(parse_inputs):
+        m_ids, c_secs = parse_conventions_text(txt, catalog)
+        # Only take convention IDs from legacy CLAUDE.local.md when no new agent convention target is installed yet.
+        if idx < len(source_texts) or not source_texts:
+            matched_union.update(m_ids)
+        for h, body in c_secs:
+            if h not in seen_custom_headings:
+                seen_custom_headings.add(h)
+                custom_sections.append((h, body))
+
+    installed_convs = [c["id"] for c in catalog["conventions"] if c["id"] in matched_union]
+    initialized = bool(installed_base_agents) or has_claude_local
+
+    legacy_files: List[str] = []
+    if has_claude_local:
+        legacy_files.append("CLAUDE.local.md")
+    if has_claude_md and (has_claude_local or agents_md_is_stub or bool(installed_base_agents)):
+        legacy_files.append("CLAUDE.md")
+    if agents_md_is_stub:
+        legacy_files.append("AGENTS.md")
+    if has_root_gemini:
+        legacy_files.append("GEMINI.md")
+
+    return {
+        "initialized": initialized,
+        "installed_adapters": installed_adapters,
+        "installed_base_agents": installed_base_agents,
+        "installed_convs": installed_convs,
+        "custom_sections": custom_sections,
+        "has_agents_md": has_agents_md and not agents_md_is_stub,
+        "legacy_root_docs": {
+            "needs_migration": bool(legacy_files),
+            "files": legacy_files,
+            "has_claude_local": has_claude_local,
+            "has_claude_md": has_claude_md,
+            "has_root_gemini": has_root_gemini,
+            "agents_md_is_stub": agents_md_is_stub,
+        },
+    }
+
+
+def is_project_initialized(root: Path, catalog: Dict[str, Any]) -> bool:
+    return bool(inspect_project_rules_state(root, catalog)["initialized"])
+
+
+def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) -> Dict[str, Any]:
+    rules_state = inspect_project_rules_state(root, catalog)
+    installed_convs = rules_state["installed_convs"]
+    custom_sections = rules_state["custom_sections"]
+    installed_adapters = rules_state["installed_adapters"]
+    legacy_root_docs = rules_state["legacy_root_docs"]
 
     # Installed superpowers bundles
     installed_sp: List[str] = []
@@ -1341,10 +1740,14 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
             br = pcfg["branch"]
             wt_dir = wt_by_branch.get(br) or (root / pcfg["worktree"])
             wt_exists = wt_dir.is_dir() and wt_dir.resolve() != root.resolve()
-            wt_init = wt_exists and (wt_dir / "CLAUDE.local.md").is_file()
+            wt_rules = inspect_project_rules_state(wt_dir, catalog) if wt_exists else None
+            wt_init = bool(wt_rules and wt_rules["initialized"])
             legacy_hits: List[str] = []
             if wt_exists:
-                for lp in pcfg.get("legacy_remove_paths") or []:
+                wt_legacy_candidates = list(pcfg.get("legacy_remove_paths") or []) + (
+                    wt_rules["legacy_root_docs"]["files"] if wt_rules else []
+                )
+                for lp in dedup_preserve(wt_legacy_candidates):
                     if (wt_dir / lp).is_file():
                         try:
                             rel_lp = (wt_dir / lp).resolve().relative_to(root.resolve()).as_posix()
@@ -1370,13 +1773,28 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
 
     # Compute drift of currently installed assets
     drift: List[Dict[str, str]] = []
-    if claude_local_path.is_file():
-        expected_cl = assemble_claude_local(installed_convs, catalog, custom_sections)
-        if claude_local_path.read_bytes() != expected_cl:
-            drift.append({"path": "CLAUDE.local.md", "status": "outdated"})
+    for lf in legacy_root_docs["files"]:
+        drift.append({"path": lf, "status": "legacy_migration_needed"})
+
+    expected_conv_md = (
+        assemble_conventions_markdown(installed_convs, catalog, custom_sections) if installed_convs else None
+    )
 
     for aid in installed_adapters:
-        for f in catalog["adapters"][aid]["files"]:
+        acfg = catalog["adapters"][aid]
+        if acfg.get("group") == "agent":
+            if acfg.get("conventions_format") == "codex_toml":
+                continue
+            rel_t = acfg["conventions_target"]
+            dst = root / rel_t
+            exp_b = render_agent_conventions(aid, installed_convs or ["core"], catalog, custom_sections)
+            if not dst.is_file():
+                drift.append({"path": rel_t, "status": "missing"})
+            elif dst.read_bytes() != exp_b:
+                drift.append({"path": rel_t, "status": "outdated"})
+            continue
+
+        for f in acfg.get("files", []):
             dst = root / f["target"]
             src = SKILL_DIR / f["source"]
             if not dst.is_file():
@@ -1405,6 +1823,24 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
             elif dst.read_bytes() != src.read_bytes():
                 drift.append({"path": rel_dst, "status": "outdated"})
 
+    want_codex_check = ("codex" in installed_adapters) or (sensitive_state["mode"] == "policy")
+    if want_codex_check:
+        codex_pol = sensitive_state["policy"] if sensitive_state["mode"] == "policy" else None
+        codex_dev = (
+            (expected_conv_md or assemble_conventions_markdown(["core"], catalog, custom_sections))
+            if "codex" in installed_adapters
+            else None
+        )
+        codex_toml_p = root / ".codex" / "config.toml"
+        existing_ct = codex_toml_p.read_text(encoding="utf-8") if codex_toml_p.is_file() else None
+        exp_ct, ct_err = merge_codex_config_toml(existing_ct, codex_pol, developer_instructions=codex_dev)
+        if ct_err:
+            drift.append({"path": ".codex/config.toml", "status": f"error: {ct_err}"})
+        elif not codex_toml_p.is_file():
+            drift.append({"path": ".codex/config.toml", "status": "missing"})
+        elif exp_ct is not None and codex_toml_p.read_bytes() != exp_ct:
+            drift.append({"path": ".codex/config.toml", "status": "outdated"})
+
     if sensitive_state["mode"] == "policy":
         pol = sensitive_state["policy"]
         guard_dst = root / ".agents" / "hooks" / "sensitive-guard.py"
@@ -1424,9 +1860,6 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
             layer_checks.append(
                 (".cursor/hooks.json", root / ".cursor" / "hooks.json", merge_cursor_hooks_json(root / ".cursor" / "hooks.json", False, True, "project", catalog))
             )
-        codex_toml_p = root / ".codex" / "config.toml"
-        existing_ct = codex_toml_p.read_text(encoding="utf-8") if codex_toml_p.is_file() else None
-        layer_checks.append((".codex/config.toml", codex_toml_p, merge_codex_config_toml(existing_ct, pol)))
         for disp, dst_p, (exp_bytes, err) in layer_checks:
             if err:
                 drift.append({"path": disp, "status": f"error: {err}"})
@@ -1442,11 +1875,14 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
     elif sensitive_state["mode"] == "legacy":
         drift.append({"path": ".agents/sensitive-access.json", "status": "legacy_migration_needed"})
 
+    gi_raw_text = (root / ".gitignore").read_text(encoding="utf-8", errors="replace") if (root / ".gitignore").is_file() else ""
+    if ("antigravity" in installed_adapters or legacy_root_docs["has_root_gemini"]) and has_whole_agent_dir_gitignore(gi_raw_text):
+        drift.append({"path": ".gitignore", "status": "legacy_agent_dir_ignored"})
+
     # Check skills-lock sync gaps
     skills_lock_missing: List[str] = []
     if lock_data is not None:
-        gi_text = (root / ".gitignore").read_text(encoding="utf-8", errors="replace") if (root / ".gitignore").is_file() else ""
-        gi_lines = gi_text.splitlines()
+        gi_lines = gi_raw_text.splitlines()
         for td in tool_dirs:
             entry = f"/{td}/skills/"
             if not _ignore_entry_present(gi_lines, entry) and not _ignore_entry_present(gi_lines, f"/{td}/"):
@@ -1466,6 +1902,17 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
 
     # Build actionable suggestions for interactive `update`
     suggestions: List[Dict[str, Any]] = []
+    if legacy_root_docs["needs_migration"]:
+        suggestions.append(
+            {
+                "kind": "migrate_legacy_root_docs",
+                "files": legacy_root_docs["files"],
+                "summary": (
+                    f"Migrate legacy root files ({', '.join(legacy_root_docs['files'])}) "
+                    "to per-agent rules and a single root `AGENTS.md`."
+                ),
+            }
+        )
     if drift:
         suggestions.append(
             {
@@ -1502,7 +1949,7 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
                 "kind": "init_quick_proto",
                 "worktree": proto_qw.get("worktree"),
                 "legacy_files": proto_qw.get("legacy_files", []),
-                "summary": "Run `setup-rules quick-proto` to initialize/migrate `proto` worktree root conventions and remove superseded `products/` AGENTS.md.",
+                "summary": "Run `setup-rules quick-proto` to initialize/migrate `proto` worktree conventions and clean legacy files.",
             }
         )
     if sensitive_state["mode"] == "legacy":
@@ -1546,9 +1993,9 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
     return {
         "project_root": str(root),
         "is_git_repo": is_git,
-        "has_claude_local": claude_local_path.is_file(),
-        "has_claude_md": (root / "CLAUDE.md").is_file(),
-        "has_agents_md": (root / "AGENTS.md").is_file(),
+        "initialized": rules_state["initialized"],
+        "has_agents_md": rules_state["has_agents_md"],
+        "legacy_root_docs": legacy_root_docs,
         "has_skills_lock": lock_data is not None,
         "proto_worktree_exists": proto_wt_exists,
         "isolated_skills_workspace": isolated_ws,
@@ -1566,7 +2013,14 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
                 }
                 for c in catalog["conventions"]
             ],
-            "adapters": {k: v["label"] for k, v in catalog["adapters"].items()},
+            "adapters": {
+                k: {
+                    "label": v["label"],
+                    "group": v.get("group", "extra"),
+                    "parent_adapter": v.get("parent_adapter"),
+                }
+                for k, v in catalog["adapters"].items()
+            },
             "superpowers_bundles": list(catalog["superpowers_bundles"].keys()),
             "quick_presets": list((catalog.get("quick_presets") or {}).keys()),
             "sensitive_defaults": catalog["sensitive_defaults"],
@@ -1620,10 +2074,15 @@ def build_plan(
     conventions = [c["id"] for c in catalog["conventions"] if c["id"] in (set(req_convs) | {"core"})]
 
     valid_adapters = set(catalog["adapters"].keys())
+    base_agents = base_agent_adapter_ids(catalog)
     adapters = dedup_preserve(list(cfg.get("adapters", [])))
     for aid in adapters:
         if aid not in valid_adapters:
             errors.append(f"Unknown adapter id: `{aid}`")
+    if not any(aid in base_agents for aid in adapters):
+        errors.append(
+            f"Select at least one base agent adapter ({', '.join(f'`{a}`' for a in base_agents)}) so conventions have a target."
+        )
 
     sp_bundles = dedup_preserve(list(cfg.get("superpowers_bundles", [])))
     if sp_bundles and "superpowers" not in conventions:
@@ -1634,6 +2093,25 @@ def build_plan(
 
     preserve_custom = bool(cfg.get("preserve_custom_sections", False))
     ensure_root_docs = bool(cfg.get("ensure_root_docs", True))
+    migrate_legacy_root = bool(cfg.get("migrate_legacy_root", True))
+
+    raw_remove_paths = dedup_preserve(list(cfg.get("remove_paths") or []))
+    validated_remove_paths: List[Tuple[str, Path]] = []
+    explicit_remove_set: Set[str] = set()
+    for rel_rm in raw_remove_paths:
+        try:
+            clean_rm = normalize_rel_path(rel_rm, "files")
+        except ValueError as exc:
+            errors.append(f"Invalid remove_paths entry `{rel_rm}`: {exc}")
+            continue
+        dst_rm = (root / clean_rm).resolve()
+        try:
+            dst_rm.relative_to(root.resolve())
+        except ValueError:
+            errors.append(f"remove_paths escapes project root: `{rel_rm}`")
+            continue
+        validated_remove_paths.append((clean_rm, dst_rm))
+        explicit_remove_set.add(clean_rm)
 
     # Parse sensitive configuration
     sens_cfg = cfg.get("sensitive") or {}
@@ -1762,52 +2240,98 @@ def build_plan(
                 }
             )
 
-    # 1. CLAUDE.local.md
-    kept_custom: List[Tuple[str, str]] = []
-    if preserve_custom:
-        _, kept_custom = parse_claude_local(root / "CLAUDE.local.md", catalog)
-    cl_bytes = assemble_claude_local(conventions, catalog, kept_custom)
-    cl_dst = root / "CLAUDE.local.md"
-    if not cl_dst.exists():
+    planned_delete_paths: Set[str] = set()
+
+    def plan_delete(rel_target: str, dst: Path, detail: str, is_conflict: bool = False) -> None:
+        if rel_target in planned_delete_paths:
+            return
+        planned_delete_paths.add(rel_target)
+        if is_conflict:
+            conflicts.append(rel_target)
         ops.append(
             {
-                "path": "CLAUDE.local.md",
-                "abs_path": str(cl_dst),
+                "path": rel_target,
+                "abs_path": str(dst),
                 "scope": "project",
-                "action": "create",
-                "content": cl_bytes,
-                "executable": False,
-                "detail": f"assemble {', '.join(conventions)}",
-            }
-        )
-    elif cl_dst.read_bytes() == cl_bytes:
-        ops.append(
-            {
-                "path": "CLAUDE.local.md",
-                "abs_path": str(cl_dst),
-                "scope": "project",
-                "action": "unchanged",
+                "action": "delete",
                 "content": None,
                 "executable": False,
-                "detail": "identical to assembled conventions",
-            }
-        )
-    else:
-        ops.append(
-            {
-                "path": "CLAUDE.local.md",
-                "abs_path": str(cl_dst),
-                "scope": "project",
-                "action": "update",
-                "content": cl_bytes,
-                "executable": False,
-                "detail": f"rebuild {', '.join(conventions)}",
+                "detail": detail,
             }
         )
 
-    # 2. Adapters & subagents
+    # 1. Per-agent convention rules (claude, cursor, antigravity; codex handled in single-pass .codex/config.toml)
+    existing_rules_state = inspect_project_rules_state(root, catalog)
+    kept_custom: List[Tuple[str, str]] = (
+        list(existing_rules_state["custom_sections"]) if preserve_custom else []
+    )
+    conv_md = assemble_conventions_markdown(conventions, catalog, kept_custom)
+
     for aid in adapters:
-        for f in catalog["adapters"][aid]["files"]:
+        acfg = catalog["adapters"].get(aid) or {}
+        if acfg.get("group") != "agent" or acfg.get("conventions_format") == "codex_toml":
+            continue
+        rel_target = acfg["conventions_target"]
+        c_dst = root / rel_target
+        c_bytes = render_agent_conventions(aid, conventions, catalog, kept_custom)
+        if not c_dst.exists():
+            ops.append(
+                {
+                    "path": rel_target,
+                    "abs_path": str(c_dst),
+                    "scope": "project",
+                    "action": "create",
+                    "content": c_bytes,
+                    "executable": False,
+                    "detail": f"assemble {', '.join(conventions)} for {aid}",
+                }
+            )
+        elif c_dst.read_bytes() == c_bytes:
+            ops.append(
+                {
+                    "path": rel_target,
+                    "abs_path": str(c_dst),
+                    "scope": "project",
+                    "action": "unchanged",
+                    "content": None,
+                    "executable": False,
+                    "detail": "identical to assembled conventions",
+                }
+            )
+        else:
+            existing_txt = c_dst.read_text(encoding="utf-8", errors="replace")
+            if is_managed_conventions_text(existing_txt, catalog):
+                ops.append(
+                    {
+                        "path": rel_target,
+                        "abs_path": str(c_dst),
+                        "scope": "project",
+                        "action": "update",
+                        "content": c_bytes,
+                        "executable": False,
+                        "detail": f"rebuild {', '.join(conventions)} for {aid}",
+                    }
+                )
+            elif tolerant:
+                record_error(rel_target, f"Existing `{rel_target}` has unmanaged content; skipped overwriting.")
+            else:
+                conflicts.append(rel_target)
+                ops.append(
+                    {
+                        "path": rel_target,
+                        "abs_path": str(c_dst),
+                        "scope": "project",
+                        "action": "conflict",
+                        "content": c_bytes,
+                        "executable": False,
+                        "detail": "differs from unmanaged existing file",
+                    }
+                )
+
+    # 2. Extra adapters & subagents
+    for aid in adapters:
+        acfg = catalog["adapters"].get(aid) or {}
+        for f in acfg.get("files", []):
             plan_static_copy(f["target"], SKILL_DIR / f["source"], executable=bool(f.get("executable", False)))
 
     for tool in sp_bundles:
@@ -1835,7 +2359,66 @@ def build_plan(
                 parts.append("sensitive-guard")
             plan_merged_write(".cursor/hooks.json", ch_path, "project", ch_bytes, f"merge {' + '.join(parts)}")
 
-    # 4. Sensitive-access policy, Layer 1 & Layer 2 (project + optional global shim)
+    # 4. Single-pass .codex/config.toml (codex conventions + Layer 1 sensitive denies)
+    want_codex_convs = "codex" in adapters
+    had_managed_codex_convs = "codex" in existing_rules_state["installed_base_agents"]
+    codex_toml_path = root / ".codex" / "config.toml"
+    existing_toml = codex_toml_path.read_text(encoding="utf-8") if codex_toml_path.is_file() else None
+    has_unmanaged_codex_dev = False
+    if want_codex_convs and existing_toml is not None:
+        parsed_ct, ct_parse_err = parse_toml(existing_toml)
+        if not ct_parse_err and isinstance(parsed_ct, dict) and "developer_instructions" in parsed_ct:
+            raw_di = parsed_ct.get("developer_instructions")
+            if not (isinstance(raw_di, str) and is_managed_conventions_text(raw_di, catalog)):
+                has_unmanaged_codex_dev = True
+
+    if want_codex_convs or (sens_enabled and policy is not None) or had_managed_codex_convs:
+        effective_dev_inst: Optional[str] = conv_md if want_codex_convs else None
+        if has_unmanaged_codex_dev and tolerant:
+            record_error(
+                ".codex/config.toml",
+                "Existing `.codex/config.toml` has unmanaged `developer_instructions`; skipped overwriting `developer_instructions`.",
+            )
+            effective_dev_inst = None
+
+        if effective_dev_inst is not None or (sens_enabled and policy is not None) or (not want_codex_convs and had_managed_codex_convs):
+            codex_bytes, codex_err = merge_codex_config_toml(
+                existing_toml,
+                policy if (sens_enabled and policy is not None) else None,
+                developer_instructions=effective_dev_inst,
+                remove_managed_dev_instructions=(not want_codex_convs and had_managed_codex_convs),
+            )
+            if codex_err:
+                record_error(".codex/config.toml", codex_err)
+            elif codex_bytes == b"":
+                if codex_toml_path.is_file():
+                    plan_delete(".codex/config.toml", codex_toml_path, "remove empty .codex/config.toml after deselecting codex")
+            elif codex_bytes is not None:
+                c_parts = []
+                if effective_dev_inst is not None:
+                    c_parts.append("developer_instructions")
+                elif not want_codex_convs and had_managed_codex_convs:
+                    c_parts.append("strip developer_instructions")
+                if sens_enabled and policy is not None:
+                    c_parts.append("Codex Layer 1 denies")
+                c_detail = f"merge {' + '.join(c_parts)}"
+                if has_unmanaged_codex_dev and not tolerant:
+                    conflicts.append(".codex/config.toml")
+                    ops.append(
+                        {
+                            "path": ".codex/config.toml",
+                            "abs_path": str(codex_toml_path),
+                            "scope": "project",
+                            "action": "conflict",
+                            "content": codex_bytes,
+                            "executable": False,
+                            "detail": f"{c_detail} (overwrites unmanaged developer_instructions)",
+                        }
+                    )
+                else:
+                    plan_merged_write(".codex/config.toml", codex_toml_path, "project", codex_bytes, c_detail)
+
+    # 5. Sensitive-access policy, remaining Layer 1 & Layer 2 (project + optional global shim)
     gitignore_entries: List[str] = []
     if sens_enabled and policy is not None:
         # Policy manifest
@@ -1849,15 +2432,6 @@ def build_plan(
         )
         # Project guard script
         plan_static_copy(".agents/hooks/sensitive-guard.py", GUARD_ASSET_PATH, executable=True)
-
-        # Codex config.toml (Layer 1)
-        codex_toml_path = root / ".codex" / "config.toml"
-        existing_toml = codex_toml_path.read_text(encoding="utf-8") if codex_toml_path.is_file() else None
-        codex_bytes, codex_err = merge_codex_config_toml(existing_toml, policy)
-        if codex_err:
-            record_error(".codex/config.toml", codex_err)
-        elif codex_bytes is not None:
-            plan_merged_write(".codex/config.toml", codex_toml_path, "project", codex_bytes, "merge Codex Layer 1 denies")
 
         # Claude settings.json (Layer 1 + Layer 2 in single pass)
         cl_settings = root / ".claude" / "settings.json"
@@ -2014,13 +2588,28 @@ def build_plan(
     elif gt_mode != "skip":
         errors.append(f"Unknown git_tracking mode: `{gt_mode}`")
 
-    # Single-pass .gitignore merge
+    # Single-pass .gitignore merge (including narrowing legacy whole-dir `.agent/` when `.agent/GEMINI.md` is managed)
     gi_path = root / ".gitignore"
     gi_existing = gi_path.read_text(encoding="utf-8") if gi_path.is_file() else None
-    if gitignore_entries:
-        gi_bytes, gi_added = merge_ignore_file(gi_existing, gitignore_entries)
+    gi_working = gi_existing
+    gi_narrowed = False
+    if "antigravity" in adapters and has_whole_agent_dir_gitignore(gi_working):
+        if gt_mode == "default" or gt_mode == "skip":
+            gi_working, gi_narrowed = narrow_whole_agent_dir_gitignore(gi_working, "/.agent/skills/")
+        elif gt_mode == "custom":
+            ag_choice = (gt_cfg.get("per_dir") or {}).get(".agent", "ignore_skills")
+            if ag_choice == "ignore_skills":
+                gi_working, gi_narrowed = narrow_whole_agent_dir_gitignore(gi_working, "/.agent/skills/")
+            elif ag_choice == "track_all":
+                gi_working, gi_narrowed = narrow_whole_agent_dir_gitignore(gi_working, None)
+
+    if gitignore_entries or gi_narrowed:
+        gi_bytes, gi_added = merge_ignore_file(gi_working, gitignore_entries)
         git_plan["ignore_additions"] = gi_added
-        plan_merged_write(".gitignore", gi_path, "project", gi_bytes, "merge ignore entries")
+        gi_detail = "narrow legacy .agent/ ignore + merge ignore entries" if (gi_narrowed and gitignore_entries) else (
+            "narrow legacy .agent/ ignore to /.agent/skills/" if gi_narrowed else "merge ignore entries"
+        )
+        plan_merged_write(".gitignore", gi_path, "project", gi_bytes, gi_detail)
         gi_final_lines = gi_bytes.decode("utf-8").splitlines()
     else:
         gi_final_lines = (gi_existing or "").splitlines()
@@ -2067,13 +2656,77 @@ def build_plan(
                         "sync setup-worktree-unix skills copy command",
                     )
 
-    # 6. Ensure CLAUDE.md and AGENTS.md (leave existing unchanged)
-    if ensure_root_docs:
-        if not (root / "CLAUDE.md").exists():
+    # 7. Ensure single root AGENTS.md (`# Project Conventions`) & migrate legacy root files
+    agents_p = root / "AGENTS.md"
+    claude_md_p = root / "CLAUDE.md"
+    claude_local_p = root / "CLAUDE.local.md"
+    root_gemini_p = root / "GEMINI.md"
+
+    legacy_info = existing_rules_state["legacy_root_docs"]
+    agents_is_stub = legacy_info["agents_md_is_stub"]
+
+    if migrate_legacy_root and claude_md_p.is_file() and (
+        legacy_info["has_claude_local"]
+        or legacy_info["has_root_gemini"]
+        or agents_is_stub
+        or existing_rules_state["initialized"]
+    ):
+        claude_md_bytes = claude_md_p.read_bytes()
+        if not agents_p.exists():
             ops.append(
                 {
-                    "path": "CLAUDE.md",
-                    "abs_path": str(root / "CLAUDE.md"),
+                    "path": "AGENTS.md",
+                    "abs_path": str(agents_p),
+                    "scope": "project",
+                    "action": "create",
+                    "content": claude_md_bytes,
+                    "executable": False,
+                    "detail": "migrate CLAUDE.md project conventions to AGENTS.md",
+                }
+            )
+            plan_delete("CLAUDE.md", claude_md_p, "migrated to AGENTS.md")
+        elif agents_is_stub:
+            if agents_p.read_bytes() != claude_md_bytes:
+                ops.append(
+                    {
+                        "path": "AGENTS.md",
+                        "abs_path": str(agents_p),
+                        "scope": "project",
+                        "action": "update",
+                        "content": claude_md_bytes,
+                        "executable": False,
+                        "detail": "promote CLAUDE.md project conventions over legacy @CLAUDE* stub",
+                    }
+                )
+            plan_delete("CLAUDE.md", claude_md_p, "migrated to AGENTS.md")
+        else:
+            agents_bytes = agents_p.read_bytes()
+            claude_md_stripped = claude_md_bytes.decode("utf-8", errors="replace").strip()
+            if agents_bytes == claude_md_bytes or claude_md_stripped == "# Project Conventions":
+                plan_delete("CLAUDE.md", claude_md_p, "redundant with AGENTS.md")
+            elif "CLAUDE.md" not in explicit_remove_set:
+                record_error(
+                    "AGENTS.md",
+                    "Both `CLAUDE.md` and non-stub `AGENTS.md` exist with different contents; merge into `AGENTS.md` manually and pass `CLAUDE.md` in `remove_paths`.",
+                )
+    else:
+        if migrate_legacy_root and agents_is_stub:
+            ops.append(
+                {
+                    "path": "AGENTS.md",
+                    "abs_path": str(agents_p),
+                    "scope": "project",
+                    "action": "update",
+                    "content": b"# Project Conventions\n",
+                    "executable": False,
+                    "detail": "replace legacy @CLAUDE* stub with # Project Conventions",
+                }
+            )
+        elif ensure_root_docs and not agents_p.exists():
+            ops.append(
+                {
+                    "path": "AGENTS.md",
+                    "abs_path": str(agents_p),
                     "scope": "project",
                     "action": "create",
                     "content": b"# Project Conventions\n",
@@ -2081,44 +2734,40 @@ def build_plan(
                     "detail": "bootstrap project conventions doc",
                 }
             )
-        if not (root / "AGENTS.md").exists():
-            ops.append(
-                {
-                    "path": "AGENTS.md",
-                    "abs_path": str(root / "AGENTS.md"),
-                    "scope": "project",
-                    "action": "create",
-                    "content": b"@CLAUDE.local.md\n@CLAUDE.md\n",
-                    "executable": False,
-                    "detail": "bootstrap AGENTS.md includes",
-                }
+
+    if migrate_legacy_root and claude_local_p.is_file():
+        plan_delete("CLAUDE.local.md", claude_local_p, "migrated to agent adapter rules")
+
+    if migrate_legacy_root and root_gemini_p.is_file() and "GEMINI.md" not in explicit_remove_set:
+        stock_gemini = (SKILL_DIR / "assets/adapters/antigravity/gemini.md").read_bytes()
+        raw_gemini = root_gemini_p.read_bytes()
+        gemini_txt = raw_gemini.decode("utf-8", errors="replace")
+        if raw_gemini == stock_gemini:
+            plan_delete("GEMINI.md", root_gemini_p, "migrated to .agent/GEMINI.md")
+        elif "# Antigravity Conventions" in gemini_txt:
+            plan_delete(
+                "GEMINI.md",
+                root_gemini_p,
+                "migrated modified root GEMINI.md to .agent/GEMINI.md",
+                is_conflict=(not tolerant),
+            )
+        else:
+            record_error(
+                "GEMINI.md",
+                "Root `GEMINI.md` has custom content without `# Antigravity Conventions`; merge manually and pass `GEMINI.md` in `remove_paths`.",
             )
 
-    # 7. Explicit removals (interactive `update` only, confirmed by user)
-    for rel_rm in dedup_preserve(list(cfg.get("remove_paths") or [])):
-        try:
-            clean_rm = normalize_rel_path(rel_rm, "files")
-        except ValueError as exc:
-            errors.append(f"Invalid remove_paths entry `{rel_rm}`: {exc}")
-            continue
-        dst_rm = (root / clean_rm).resolve()
-        try:
-            dst_rm.relative_to(root.resolve())
-        except ValueError:
-            errors.append(f"remove_paths escapes project root: `{rel_rm}`")
-            continue
+    # 8. Explicit removals (interactive `update` / `quick-*`, confirmed by user)
+    for clean_rm, dst_rm in validated_remove_paths:
         if dst_rm.is_file():
-            ops.append(
-                {
-                    "path": clean_rm,
-                    "abs_path": str(dst_rm),
-                    "scope": "project",
-                    "action": "delete",
-                    "content": None,
-                    "executable": False,
-                    "detail": "remove unselected item",
-                }
-            )
+            plan_delete(clean_rm, dst_rm, "remove unselected item")
+
+    ext_settings: List[str] = []
+    if sens_enabled:
+        ext_settings.append("Antigravity desktop/IDE: enable project Strict Mode and project read denial")
+        ext_settings.append("Codex: trust project so `.codex/config.toml` and `.codex/hooks.json` activate in new sessions")
+    elif "codex" in adapters:
+        ext_settings.append("Codex: trust project so `.codex/config.toml` (`developer_instructions`) activates in new sessions")
 
     return {
         "ok": len(errors) == 0,
@@ -2138,14 +2787,7 @@ def build_plan(
             "enabled": sens_enabled,
             "policy": policy,
             "global_shim": global_shim_enabled,
-            "external_settings": (
-                [
-                    "Antigravity desktop/IDE: enable project Strict Mode and project read denial",
-                    "Codex: trust project so `.codex/config.toml` and `.codex/hooks.json` activate in new sessions",
-                ]
-                if sens_enabled
-                else []
-            ),
+            "external_settings": ext_settings,
         },
     }
 
@@ -2402,15 +3044,16 @@ def do_auto_update(
     catalog: Dict[str, Any],
     cascade_worktrees: bool = True,
 ) -> Dict[str, Any]:
-    if not (root / "CLAUDE.local.md").is_file():
+    state = do_inspect(root, is_git, home, catalog)
+    if not state["initialized"]:
         return {
             "ok": False,
-            "errors": ["`CLAUDE.local.md` is missing. Run `/setup-rules` to initialize this project first."],
+            "errors": ["Project has no installed setup-rules conventions. Run `/setup-rules` to initialize this project first."],
         }
 
-    state = do_inspect(root, is_git, home, catalog)
     inst = state["installed"]
     sens = inst["sensitive"]
+    legacy_docs = state["legacy_root_docs"]
     isolated_ws = bool(state.get("isolated_skills_workspace", False))
 
     sens_cfg: Dict[str, Any] = {"enabled": False}
@@ -2441,19 +3084,40 @@ def do_auto_update(
     elif sens["mode"] == "policy_error":
         skipped_pre.append({"path": ".agents/sensitive-access.json", "error": sens["error"]})
 
+    base_agents = base_agent_adapter_ids(catalog)
+    adapters_for_update = list(inst["adapters"])
+    if legacy_docs["has_claude_local"] or not any(a in base_agents for a in adapters_for_update):
+        adapters_for_update = dedup_preserve(list(base_agents) + adapters_for_update)
+
+    gi_lines = (
+        (root / ".gitignore").read_text(encoding="utf-8", errors="replace").splitlines()
+        if (root / ".gitignore").is_file()
+        else []
+    )
+    already_ignoring_skills = _ignore_entry_present(gi_lines, "/.agents/skills/") or _ignore_entry_present(
+        gi_lines, "/.agents/"
+    )
+    gt_mode_for_auto = (
+        "default"
+        if (legacy_docs["has_claude_local"] and state["has_skills_lock"] and already_ignoring_skills)
+        else "skip"
+    )
+
     cfg = {
         "conventions": inst["conventions"] or ["core"],
         "preserve_custom_sections": True,
-        "adapters": inst["adapters"],
+        "adapters": adapters_for_update,
         "superpowers_bundles": inst["superpowers_bundles"] if "superpowers" in inst["conventions"] else [],
         "sensitive": sens_cfg,
-        "git_tracking": {"mode": "skip"},
+        "git_tracking": {"mode": gt_mode_for_auto},
         "isolate_worktree_skills": isolated_ws,
         "ensure_root_docs": False,
+        "migrate_legacy_root": True,
     }
 
     plan = build_plan(root, is_git, home, catalog, cfg, tolerant=True)
-    if not isolated_ws and (root / ".cursor" / "worktrees.json").is_file():
+    has_cw_op = any(op["path"] == ".cursor/worktrees.json" for op in plan["ops"])
+    if not isolated_ws and not has_cw_op and (root / ".cursor" / "worktrees.json").is_file():
         cw_path = root / ".cursor" / "worktrees.json"
         cw_bytes, cw_changed, cw_err = merge_cursor_worktrees_json(cw_path)
         if cw_err:
@@ -2476,6 +3140,7 @@ def do_auto_update(
     if isolated_ws:
         (root / ".claude" / "skills").mkdir(parents=True, exist_ok=True)
     report["migrated_legacy_sensitive"] = migrated_legacy
+    report["migrated_legacy_root_docs"] = bool(legacy_docs["needs_migration"])
 
     worktree_updates: Dict[str, Any] = {}
     if cascade_worktrees and is_git and root.resolve() == resolve_main_root(root, is_git):
@@ -2652,11 +3317,14 @@ def inspect_quick_target(
         else None
     )
 
+    base_agents = base_agent_adapter_ids(catalog)
     if adapters_override is not None:
         adapters = list(adapters_override)
     else:
         target_ad = target_state["installed"]["adapters"] if target_state else []
         adapters = dedup_preserve(list(target_ad) + list(main_state["installed"]["adapters"]))
+        if main_state["legacy_root_docs"]["has_claude_local"] or not any(a in base_agents for a in adapters):
+            adapters = dedup_preserve(list(base_agents) + adapters)
 
     target_sens = target_state["installed"]["sensitive"] if target_state else {"mode": "none", "policy": None}
     main_sens = main_state["installed"]["sensitive"]
@@ -2828,7 +3496,7 @@ def build_quick_plan(
 
     if wt_action in ("in_place", "reuse_worktree") and target_root.is_dir():
         base_cfg["remove_paths"] = _compute_quick_remove_paths(target_root, preset)
-        had_claude_local = (target_root / "CLAUDE.local.md").is_file()
+        was_initialized = is_project_initialized(target_root, catalog)
         t_plan = build_plan(target_root, True, home, catalog, base_cfg, tolerant=False)
         has_unowned_agents_skills = (
             (target_root / ".agents" / "skills").exists() and not (target_root / "skills-lock.json").is_file()
@@ -2847,7 +3515,7 @@ def build_quick_plan(
                     list(preset.get("legacy_remove_paths") or []),
                 )
             base_cfg["remove_paths"] = _compute_quick_remove_paths(stage_dir, preset)
-            had_claude_local = (stage_dir / "CLAUDE.local.md").is_file()
+            was_initialized = is_project_initialized(stage_dir, catalog)
             t_plan = build_plan(stage_dir, False, home, catalog, base_cfg, tolerant=False)
             t_plan["project_root"] = str(target_root)
             for op in t_plan["ops"]:
@@ -2856,7 +3524,7 @@ def build_quick_plan(
         has_unowned_agents_skills = False
         claude_skills_dir_exists = False
 
-    commit_verb = "更新" if had_claude_local else "初始化"
+    commit_verb = "更新" if was_initialized else "初始化"
     return {
         "ok": t_plan["ok"],
         "mode": mode,
@@ -3185,7 +3853,7 @@ def main() -> None:
             sp.add_argument(
                 "--adapters",
                 default=None,
-                help="Optional comma-separated adapter override (or 'none'); defaults to inheriting main checkout's",
+                help="Optional comma-separated adapter override; defaults to inheriting main checkout's (or all 4 base agents)",
             )
         if name in ("quick-plan", "quick-apply"):
             sp.add_argument(

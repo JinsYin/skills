@@ -1,10 +1,10 @@
 ---
 name: write-great-skill
-description: "Workflow and quality bar for agent skills: draft, polish, compress, verify, ship. Use whenever creating or editing a skill (`SKILL.md`, `references/`, `rules/`), or when project conventions route root `CLAUDE.md`/`AGENTS.md` edits here, even if the user only says “改一下这个 skill”."
+description: "Workflow and quality bar for agent skills: draft, polish, compress, verify, ship. Use whenever creating or editing a skill (`SKILL.md`, `references/`, `rules/`), or when project conventions route root `AGENTS.md`/`CLAUDE.md` edits here, even if the user only says “改一下这个 skill”."
 ---
 # write-great-skill
 
-Workflow + quality bar for skills and agent-loaded docs. Project `CLAUDE.md`/`AGENTS.md` may add rules (commit style, post-ship steps); project wins on conflict.
+Workflow + quality bar for skills and agent-loaded docs. Project `AGENTS.md`/`CLAUDE.md` may add rules (commit style, post-ship steps); project wins on conflict.
 
 No evals: never create `evals/`, run test prompts, baselines or benchmarks.
 
@@ -14,13 +14,13 @@ No evals: never create `evals/`, run test prompts, baselines or benchmarks.
 |---|---|
 | User asks | Step 1 → show draft, open questions → ask user to confirm → steps 2–5 unattended |
 | Another skill (e.g. `self-improve`) | Steps 1–5 unattended; project post-merge steps (e.g. sync) not run, named in PR |
-| Only root `CLAUDE.md`/`AGENTS.md` changes | Edit → show diff → ask user to confirm → steps 2, 3, 5 unattended |
+| Only root `AGENTS.md`/`CLAUDE.md` changes | Edit → show diff → ask user to confirm → steps 2, 3, 5 unattended |
 
 Unattended: stop only where a step says ask user.
 
 ## Steps
 
-Steps 2–4 cover only agent-loaded files (`SKILL.md`, `references/*.md`, `rules/*.md`, root `CLAUDE.md`/`AGENTS.md`) added or modified in this change. Skill `AGENTS.md` generated from `rules/`: edit `rules/`, rebuild.
+Steps 2–4 cover only agent-loaded files (`SKILL.md`, `references/*.md`, `rules/*.md`, root `AGENTS.md`/`CLAUDE.md`) added or modified in this change. Skill `AGENTS.md` generated from `rules/`: edit `rules/`, rebuild.
 
 1. **Draft** — `/skill-creator` for structure and writing only; skip its evals, HTML viewer and description optimization loop. Done when draft covers every branch and guardrail the user asked for.
 2. **Polish** — `/writing-for-agents`, inline. Done when every finding applied or rejected with reason.

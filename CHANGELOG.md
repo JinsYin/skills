@@ -18,6 +18,8 @@
 
 ### Changed
 
+- **setup-rules 约定规则按 4 个 Agent 拆分输出，根目录仅保留单一 `AGENTS.md`**：`catalog.json` 将 `adapters` 重构为 4 个基础 Agent 适配器（`claude` → `.claude/rules/conventions.md`、`codex` → `.codex/config.toml` 顶层 `developer_instructions`、`cursor` → `.cursor/rules/conventions.mdc`、`antigravity` → `.agent/GEMINI.md` 合并 `# Agent Conventions` 与 `# Antigravity Conventions`）及 2 个在勾选 `cursor` 后于 Round 2 追问的可选增强项（`cursor_general_purpose`、`cursor_model_policy`）；项目根目录新装仅初始化单一 `AGENTS.md`（`# Project Conventions`），不再生成 `CLAUDE.local.md`、`CLAUDE.md` 与根 `GEMINI.md`；`setup_rules.py` 支持多行安全 TOML `developer_instructions` 无损合并/剥离、跨格式 H2 解析与自定义段落保留（自动剔除 frontmatter 与 `# Antigravity Conventions` 防止跨端串染），并在 `update` / `auto-update` 中自动将存量 `CLAUDE.local.md` 迁移至全部 4 个基础 Agent、将 `CLAUDE.md` 覆盖 `@CLAUDE*` 引用桩提升为根 `AGENTS.md`（若与非桩自定义 `AGENTS.md` 内容冲突则保留不覆盖）、收窄 `.gitignore` 中历史整目录 `.agent/` 为 `/.agent/skills/` 并清理旧根文件；`self-improve` 与 `write-great-skill` 同步更新规则文件引用。
+
 - **setup-rules 合并精炼 Core 约定并重构 `PROMPTS.md` 记录规则**：`core.md` 由原 5 个子标题收拢为 `### General` 与 `### Git & Logs` 两大块并移除全部外链，技能恢复指令直接统一为 `npx skillsw@latest install --clean`（`SKILL.md` 同步更新引用），提交规范去除 `caveman-commit` 提示并将版本发布入口写明为 `/version-release`（`Keep a Changelog` 格式）；`PROMPTS.md` 改为仅记录用户显式调用的 Skill 或 Command 以及确认执行的建议命令（还原为 `/cmd ...`，跳过普通对话），并将提示词与同轮问答提炼为精简意图与关键决策，解决原 `Fix typos/formatting only` 导致大段原文堆砌与普通对话误记的问题。
 
 - **setup-rules `PROMPTS.md` 记录改为 Core 统一强制**：`core.md` 去掉 `When workflow requires` 前提，所有项目均按 Core 记录 `PROMPTS.md`；`gsd.md`、`matt.md`、`addy.md`、`superpowers.md` 删除按 `skills-lock.json` 来源与提交时机触发记录的条目，`play.md` 不再豁免 `PROMPTS.md`（仍豁免根 `CHANGELOG.md`），`catalog.json` 中 GSD 摘要同步移除 `PROMPTS tracking`，避免 `jinsyin/skills` 来源的被动加载技能触发误记。

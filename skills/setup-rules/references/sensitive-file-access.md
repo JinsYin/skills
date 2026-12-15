@@ -135,7 +135,7 @@ Launching an Agent inside a protected worktree (e.g. `.worktrees/deploy`) stops 
 Applies only when `.agents/sensitive-access.json` or legacy static denies exist in project (skip sensitive-access writes if project has neither):
 
 1. `.agents/sensitive-access.json` exists → keep verbatim (preserves opt-outs and custom entries).
-2. Missing (legacy project with existing denies in `.claude/settings.json`, `.cursorignore`, `.cursor/cli.json`, `.codex/config.toml`, or `.gitignore`) → synthesize `.agents/sensitive-access.json` from detected entries; if `CLAUDE.local.md` has `## DevOps`, also merge `dirs += ".worktrees/deploy"` and `branches += "deploy"`.
+2. Missing (legacy project with existing denies in `.claude/settings.json`, `.cursorignore`, `.cursor/cli.json`, `.codex/config.toml`, or `.gitignore`) → synthesize `.agents/sensitive-access.json` from detected entries; if `devops` convention installed, also merge `dirs += ".worktrees/deploy"` and `branches += "deploy"`.
 3. Refresh `.agents/hooks/sensitive-guard.py` (executable), re-merge Layer 1 and Layer 2 project configs, and install/refresh user-global shim.
 
 ## Validate and report
