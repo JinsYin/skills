@@ -22,15 +22,15 @@
       "sourceType": "github"
     },
     "self-improve": {
-      "commit": "7ed094039bb7db81d3071e7855595eeb26c3e7cf",
-      "computedHash": "7244350e5baa03ccbaaedcb8f0883008a16c38197017118e48237000ff68f1ae",
+      "commit": "42d03fbe2aa833d4bd17da35565312bb74ab32ea",
+      "computedHash": "e62c0e6829ab258a681887f2b6447de15d0cd283b91f96305b088febbcf0c835",
       "skillPath": "skills/self-improve/SKILL.md",
       "source": "jinsyin/skills",
       "sourceType": "github"
     },
     "setup-rules": {
-      "commit": "897b5a4d4e838b10d23047d6354e7fb2c83f004a",
-      "computedHash": "46181910d4c3684933fd3aa7881bad5850d4bb3b2d89a99594ee2ecdba98771b",
+      "commit": "42d03fbe2aa833d4bd17da35565312bb74ab32ea",
+      "computedHash": "7b3378815904b1b6623a3a655ae2915e5d3c385cbdf3e08c2a38cce5c337a718",
       "skillPath": "skills/setup-rules/SKILL.md",
       "source": "JinsYin/skills",
       "sourceType": "github"
@@ -57,8 +57,8 @@
       "sourceType": "github"
     },
     "write-great-skill": {
-      "commit": "c365f670a3ee68d2cbc3db7b64563a31d5fc0fe8",
-      "computedHash": "6cbafae8d196d16eb2e2d64d7899111f9cf0f12df35b4d4fae31cde37e06753d",
+      "commit": "42d03fbe2aa833d4bd17da35565312bb74ab32ea",
+      "computedHash": "df1e7a68796b8bc8699dae9a8049ce5078e95a180c5be191ef4635f85ed31c75",
       "skillPath": "skills/write-great-skill/SKILL.md",
       "source": "JinsYin/skills",
       "sourceType": "github"
