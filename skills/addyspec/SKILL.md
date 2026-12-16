@@ -27,7 +27,7 @@ Snapshot: upstream `e997ac5` (2026-11-23).
 |---|---|---|---|
 | `spec` | `SPEC.md` (or delta `SPEC-<slug>.md`) before code | `spec-driven-development` | — |
 | `plan` | Spec → `tasks/plan.md` + `tasks/todo.md` | `planning-and-task-breakdown` | — |
-| `build` | Next task via TDD; `auto` = whole plan after one approval | `incremental-implementation`, `test-driven-development`, `planning-and-task-breakdown`, `debugging-and-error-recovery`, `doubt-driven-development` | — |
+| `build` | Next task via TDD; `auto` = whole plan without confirmation (auto-approves plan) | `incremental-implementation`, `test-driven-development`, `planning-and-task-breakdown`, `debugging-and-error-recovery`, `doubt-driven-development` | — |
 | `quick` | Quick slice logged under `tasks/quick/` (`local`, `references/quick.md`) | `incremental-implementation` | — |
 | `fast` | Trivial inline edit, ≤3 files (`local`, `references/fast.md`) | — | — |
 | `test` | TDD; Prove-It for bugs | `test-driven-development`, `browser-testing-with-devtools` | — |
@@ -41,7 +41,7 @@ Snapshot: upstream `e997ac5` (2026-11-23).
 
 ## Adapter
 
-Command files are upstream verbatim, written for Claude Code plugin install. Translate names; keep every step:
+Command files are upstream verbatim, written for Claude Code plugin install. Translate names; keep every step unless Supplements overrides:
 
 - `agent-skills:<name>` → installed skill `<name>`.
 - `/<command>` inside command text (e.g. "run `/spec` first", "re-invoke `/build auto`") → `/addyspec <command>`.
@@ -51,11 +51,11 @@ Command files are upstream verbatim, written for Claude Code plugin install. Tra
 
 ## Supplements
 
-Local additions to commands (preserved by `scripts/sync.sh`):
+Local additions/overrides to commands (preserved by `scripts/sync.sh`; win on conflict):
 
 - **`spec`, `plan`** (incl. `build auto` Step 3): Interview user to confirm any unclear requirement before drafting or finalizing. Run standalone `spec` + `plan` in one session (unless `plan` skipped); recommend fresh session for `/addyspec build`.
 - **`plan`** (incl. `build auto` Step 3): Record `Source spec: <path>` at top of `tasks/plan.md`. On 1→2 UI iteration needing `design-to-code` per project `Prototype` convention, put `/design-to-code` as Stage 1 of `tasks/plan.md` and `tasks/todo.md` (prereq: prototype and `DESIGN.md` ready per `Prototype`). On `design-to-code` frontend, add Visual Freeze to 0→1 post-restoration plans and 1→2 Stage 2+: swap data, wire APIs, add guards only; acceptance checks `scripts/visual-freeze.sh` exits 0.
-- **`build`**: If `tasks/plan.md` exists with unapproved status (not `Approved`/`In Progress`/`Completed`), update to `Approved` and commit `tasks/plan.md` alone before implementing (`build auto`: after Step 4 approval; fold into preparatory commit if Step 3 created plan). On `design-to-code` Stage 1, verify prototype and `DESIGN.md` ready per `Prototype` (else stop), follow `design-to-code` skill workflow (read its `SKILL.md`; skip TDD RED→GREEN, no hand-coded UI), commit, tick `tasks/todo.md` + sync `tasks/plan.md`; Stage 2+ obey Visual Freeze.
+- **`build`**: Invoking `/addyspec build` (incl. `auto`/`all`) approves plan. If `tasks/plan.md` exists with unapproved status (not `Approved`/`In Progress`/`Completed`), set status `Approved`; commit uncommitted `tasks/plan.md` (plus `tasks/todo.md` if new/uncommitted) as standalone preparatory commit before Task 1. In `build auto`/`all`, do not pause for plan confirmation — replace upstream Step 4 approval gate (and Step 3 `planning-and-task-breakdown` approval wait) with this auto-approval + commit, then run Step 5 immediately (keep Steps 1–3 and 6 stop-conditions). On `design-to-code` Stage 1, verify prototype and `DESIGN.md` ready per `Prototype` (else stop), follow `design-to-code` skill workflow (read its `SKILL.md`; skip TDD RED→GREEN, no hand-coded UI), commit, tick `tasks/todo.md` + sync `tasks/plan.md`; Stage 2+ obey Visual Freeze.
 - **`debug`**: Report root cause and fix options first; wait for user confirmation before editing files or committing unless explicitly asked to fix directly (fixes often trade off config, behavior, or deployment boundaries).
 
 ## Sync
