@@ -29,8 +29,8 @@
       "sourceType": "github"
     },
     "setup-rules": {
-      "commit": "7d4dc119709ea966ccf07c78b5a211b722dce82a",
-      "computedHash": "2dcbbb81917203de939d645ce8333e8babcefe3ebe0bbc8653d1ca3a57001099",
+      "commit": "d206a8f44f47bb285f60e9a4faf1abe3cc79ade9",
+      "computedHash": "fd60f7c31846a3da2a8151de22062a2371ac54eeb56224ecc213b4af6b540990",
       "skillPath": "skills/setup-rules/SKILL.md",
       "source": "JinsYin/skills",
       "sourceType": "github"
