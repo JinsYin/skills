@@ -20,6 +20,8 @@
 
 ### Changed
 
+- **setup-rules 遗留迁移支持检测并删除项目根目录 `skillsw`**：`setup_rules.py` 将项目根目录 `./skillsw` 纳入遗留文件迁移检测（校验内容签名识别历史 `setup-rules` 分发脚本及 `skills-wrapper` 包装脚本，跳过符号链接）；在 `setup-rules`、`update`、`auto-update` 及 `prototype`/`showcase` 工作树预设中自动计划删除已识别脚本（交互模式于 `plan` 清单展示删除并待确认，工作树 `quick-plan` 同步预演并由 `quick-apply` 自动提交删除），若内容无法识别则报错或跳过并提示手动处理或通过 `remove_paths` 显式移除；`SKILL.md` 同步补充 `skillsw` 清理与冲突跳过说明。
+
 - **将 `npx skillsw@latest` 统一改为 `npx -y github:jinsyin/skillsw`**：由于 `skillsw` 未发布至 npmjs.com，根 `AGENTS.md`、`self-improve`（`SKILL.md`）与 `setup-rules`（`SKILL.md`、`assets/conventions/core.md`）中的 `npx skillsw@latest` 统一替换为 `npx -y github:jinsyin/skillsw`。
 
 - **Addy 约定与 `addyspec` 约定 `spec`/`plan` 同会话边界及 `Source spec` 记录**：`setup-rules` 的 `addy.md` 与 `addyspec/SKILL.md` 的 `Supplements` 同步规定独立 `/addyspec spec` 与 `/addyspec plan` 在同一会话执行（跳过 `plan` 时除外）、`/addyspec build` 建议新开会话，并在 `tasks/plan.md` 顶部记录 `Source spec: <path>`。

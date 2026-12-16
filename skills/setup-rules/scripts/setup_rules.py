@@ -56,6 +56,7 @@ ANTIGRAVITY_CONVENTIONS_FRONTMATTER = (
     "---\n\n"
 )
 LEGACY_ANTIGRAVITY_GEMINI_REL = ".agent/GEMINI.md"
+LEGACY_SKILLSW_REL = "skillsw"
 SENSITIVE_LIMITATIONS = [
     "Codex project hooks and `.codex/config.toml` require project trust in Codex and apply to new sessions.",
     "Antigravity desktop/IDE requires manually enabling project Strict Mode and project read denial (global `~/.gemini/antigravity-cli/settings.json` is left untouched).",
@@ -228,6 +229,21 @@ def _strip_leading_frontmatter(text: str) -> str:
 def is_legacy_agents_stub(text: str) -> bool:
     non_empty = [ln.strip() for ln in text.splitlines() if ln.strip()]
     return bool(non_empty) and all(bool(LEGACY_AGENTS_STUB_LINE_RE.match(ln)) for ln in non_empty)
+
+
+def is_legacy_skillsw_script(text: str) -> bool:
+    """Return True when root `skillsw` matches historical setup-rules or skills-wrapper scripts."""
+    if not text.lstrip("\ufeff \t\r\n").startswith("#!"):
+        return False
+    lower = text.lower()
+    return (
+        "skills cli 包装脚本（由 setup-rules 分发）" in lower
+        or "project wrapper for skillsw" in lower
+        or "jinsyin/skills-wrapper" in lower
+        or "jinsyin/skillsw" in lower
+        or ("skillsw_root" in lower and ("_skillsw_wrapper" in lower or "skillsw_version" in lower))
+        or ("npx skills@latest" in lower and "skills-lock.json" in lower)
+    )
 
 
 def parse_conventions_text(text: str, catalog: Dict[str, Any]) -> Tuple[List[str], List[Tuple[str, str]]]:
@@ -1764,6 +1780,12 @@ def inspect_project_rules_state(root: Path, catalog: Dict[str, Any]) -> Dict[str
     installed_convs = [c["id"] for c in catalog["conventions"] if c["id"] in matched_union]
     initialized = bool(installed_base_agents) or has_claude_local
 
+    legacy_skillsw_path = root / LEGACY_SKILLSW_REL
+    has_legacy_skillsw = legacy_skillsw_path.is_file() and not legacy_skillsw_path.is_symlink()
+    legacy_skillsw_managed = has_legacy_skillsw and is_legacy_skillsw_script(
+        legacy_skillsw_path.read_text(encoding="utf-8", errors="replace")
+    )
+
     legacy_files: List[str] = []
     if has_claude_local:
         legacy_files.append("CLAUDE.local.md")
@@ -1775,6 +1797,8 @@ def inspect_project_rules_state(root: Path, catalog: Dict[str, Any]) -> Dict[str
         legacy_files.append("GEMINI.md")
     if has_legacy_ag_gemini and (legacy_ag_is_managed or "antigravity" in installed_adapters):
         legacy_files.append(LEGACY_ANTIGRAVITY_GEMINI_REL)
+    if has_legacy_skillsw:
+        legacy_files.append(LEGACY_SKILLSW_REL)
 
     return {
         "initialized": initialized,
@@ -1790,6 +1814,8 @@ def inspect_project_rules_state(root: Path, catalog: Dict[str, Any]) -> Dict[str
             "has_claude_md": has_claude_md,
             "has_root_gemini": has_root_gemini,
             "has_legacy_agent_gemini": has_legacy_ag_gemini,
+            "has_legacy_skillsw": has_legacy_skillsw,
+            "legacy_skillsw_managed": legacy_skillsw_managed,
             "agents_md_is_stub": agents_md_is_stub,
         },
     }
@@ -1985,14 +2011,30 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
     # Build actionable suggestions for interactive `update`
     suggestions: List[Dict[str, Any]] = []
     if legacy_root_docs["needs_migration"]:
+        lfiles = legacy_root_docs["files"]
+        if lfiles == [LEGACY_SKILLSW_REL]:
+            if legacy_root_docs["legacy_skillsw_managed"]:
+                legacy_summary = "Remove legacy root `skillsw` wrapper script."
+            else:
+                legacy_summary = (
+                    "Inspect unrecognized root `skillsw` file "
+                    "(remove manually or pass `skillsw` in `remove_paths` if obsolete)."
+                )
+        elif LEGACY_SKILLSW_REL in lfiles:
+            legacy_summary = (
+                f"Migrate legacy files ({', '.join(lfiles)}) "
+                "to per-agent rules, a single root `AGENTS.md`, and remove legacy `skillsw`."
+            )
+        else:
+            legacy_summary = (
+                f"Migrate legacy rule files ({', '.join(lfiles)}) "
+                "to per-agent rules and a single root `AGENTS.md`."
+            )
         suggestions.append(
             {
                 "kind": "migrate_legacy_root_docs",
-                "files": legacy_root_docs["files"],
-                "summary": (
-                    f"Migrate legacy rule files ({', '.join(legacy_root_docs['files'])}) "
-                    "to per-agent rules and a single root `AGENTS.md`."
-                ),
+                "files": lfiles,
+                "summary": legacy_summary,
             }
         )
     if drift:
@@ -2877,6 +2919,22 @@ def build_plan(
                     is_conflict=(not tolerant),
                 )
 
+    skillsw_p = root / LEGACY_SKILLSW_REL
+    if (
+        migrate_legacy_root
+        and skillsw_p.is_file()
+        and not skillsw_p.is_symlink()
+        and LEGACY_SKILLSW_REL not in explicit_remove_set
+    ):
+        skillsw_txt = skillsw_p.read_text(encoding="utf-8", errors="replace")
+        if is_legacy_skillsw_script(skillsw_txt):
+            plan_delete(LEGACY_SKILLSW_REL, skillsw_p, "remove legacy root skillsw wrapper")
+        else:
+            record_error(
+                LEGACY_SKILLSW_REL,
+                "Root `skillsw` does not match a known setup-rules or skills-wrapper script; remove manually or pass `skillsw` in `remove_paths`.",
+            )
+
     # 8. Explicit removals (interactive `update` / `quick-*`, confirmed by user)
     for clean_rm, dst_rm in validated_remove_paths:
         if dst_rm.is_file():
@@ -3267,7 +3325,8 @@ def do_auto_update(
     if isolated_ws:
         (root / ".claude" / "skills").mkdir(parents=True, exist_ok=True)
     report["migrated_legacy_sensitive"] = migrated_legacy
-    report["migrated_legacy_root_docs"] = bool(legacy_docs["needs_migration"])
+    skipped_paths = {e["path"] for e in plan["skipped_errors"]}
+    report["migrated_legacy_root_docs"] = any(f not in skipped_paths for f in legacy_docs["files"])
 
     worktree_updates: Dict[str, Any] = {}
     if cascade_worktrees and is_git and root.resolve() == resolve_main_root(root, is_git):
@@ -3293,6 +3352,7 @@ QUICK_STAGE_ROOT_FILES = {
     "CLAUDE.md",
     "AGENTS.md",
     "GEMINI.md",
+    LEGACY_SKILLSW_REL,
     "skills-lock.json",
     ".gitignore",
     ".cursorignore",
