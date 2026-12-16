@@ -40,7 +40,7 @@ Ask Round 2 only for triggered branches:
 
 **3. Plan & Confirm.** Pipe config JSON to `python3 <skill-dir>/scripts/setup_rules.py plan [--root <path>] --config-stdin`. If `worktree_branch_offers` non-empty, offer linking each worktree's branch into `branches`. Show compact manifest: outputs/deletions, `conflicts`, sensitive targets + `~/` shim + `external_settings`, Git ignores/untracks/warnings, and skills-lock worktree sync. Done when user confirms manifest and every listed conflict.
 
-**4. Apply & Report.** Pipe confirmed config JSON to `python3 <skill-dir>/scripts/setup_rules.py apply [--root <path>] --config-stdin [--overwrite | --overwrite-paths <p1,p2>]`. Stop and surface `validation.failures` if `ok` is false. Report changes, protected targets, `validation`, `warnings`, `limitations`, and Git decisions; if `skills_ignored` true, point to Core's skills restore command (`npx skillsw@latest install --clean`).
+**4. Apply & Report.** Pipe confirmed config JSON to `python3 <skill-dir>/scripts/setup_rules.py apply [--root <path>] --config-stdin [--overwrite | --overwrite-paths <p1,p2>]`. Stop and surface `validation.failures` if `ok` is false. Report changes, protected targets, `validation`, `warnings`, `limitations`, and Git decisions; if `skills_ignored` true, point to Core's skills restore command (`npx -y github:jinsyin/skillsw install --clean`).
 
 ## Update (`setup-rules update`)
 

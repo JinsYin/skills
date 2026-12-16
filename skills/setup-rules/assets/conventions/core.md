@@ -6,7 +6,7 @@
 
 - Reply in Chinese; keep AI terms untranslated.
 - Ask before deleting or overwriting active edits; reference external dirs only when told.
-- `skills-lock.json` owns installed skills; if present and `.agents/skills/` missing, restore first via `npx skillsw@latest install --clean`.
+- `skills-lock.json` owns installed skills; if present and `.agents/skills/` missing, restore first via `npx -y github:jinsyin/skillsw install --clean`.
 
 ### Git & Logs
 

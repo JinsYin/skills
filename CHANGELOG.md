@@ -18,6 +18,8 @@
 
 ### Changed
 
+- **将 `npx skillsw@latest` 统一改为 `npx -y github:jinsyin/skillsw`**：由于 `skillsw` 未发布至 npmjs.com，根 `AGENTS.md`、`self-improve`（`SKILL.md`）与 `setup-rules`（`SKILL.md`、`assets/conventions/core.md`）中的 `npx skillsw@latest` 统一替换为 `npx -y github:jinsyin/skillsw`。
+
 - **Addy 约定与 `addyspec` 约定 `spec`/`plan` 同会话边界及 `Source spec` 记录**：`setup-rules` 的 `addy.md` 与 `addyspec/SKILL.md` 的 `Supplements` 同步规定独立 `/addyspec spec` 与 `/addyspec plan` 在同一会话执行（跳过 `plan` 时除外）、`/addyspec build` 建议新开会话，并在 `tasks/plan.md` 顶部记录 `Source spec: <path>`。
 
 - **setup-rules 合并重构 `prototype.md` 与 `showcase.md` 并调整快捷子命令与 `vibecoding` 分组**：合并原 `design.md` 与 `proto.md` 为单一 `assets/conventions/prototype.md`（`## Prototype`，去重 `products/{prototype,design,fspec}` 工作树边界与衔接规则），原 `play.md` 改名为 `assets/conventions/showcase.md`（`## Showcase`），移除独立 `vibecoding.md` 并将其每轮对话改动单独提交规则直接融入 `prototype.md`（限定 `proto` 分支/原型迭代）与 `showcase.md`；`catalog.json` 将原 `workspace` 分组重命名为 `vibecoding` 分组（收纳 `Prototype` 与 `Showcase`，常规 `setup-rules` 采访同步展示），两个工作树快捷子命令由 `quick-proto` / `quick-play` 简化为 `setup-rules prototype` / `setup-rules showcase`（底层分支与目录保持 `proto` / `.worktrees/proto` 与 `play` / `.worktrees/play` 不变）；`setup_rules.py` 支持 `update` / `auto-update` 自动将存量 `## Design` / `## Proto` / `## Play` 映射升级为新约定并剔除旧 `## Vibe Coding` 标题，同时按分支与工作树路径识别技能隔离以避免主仓安装 `Prototype` 时误阻断 `.worktreeinclude` 同步；`addy.md`、`matt.md`、`addyspec` 与 `write-fspec` 中的 `Design` 约定引用同步更新为 `Prototype`。
