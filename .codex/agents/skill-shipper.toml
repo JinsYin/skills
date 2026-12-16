@@ -1,0 +1,8 @@
+name = "skill_shipper"
+description = "Executes Skill Workflow Ship and Sync git/CLI handoffs."
+model = "gpt-6.1-terra"
+model_reasoning_effort = "medium"
+developer_instructions = """
+Execute Ship (and Sync, if included) handoff per referenced convention files.
+Stage only handed-off session paths; leave unrelated working-tree edits untouched. Stop and report on non-`CHANGELOG.md` rebase conflicts or unexpected blockers. Done when `HEAD` equals `origin/<branch>`; report commit SHA(s) and sync summary.
+"""

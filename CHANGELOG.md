@@ -8,6 +8,8 @@
 
 ### Added
 
+- **Skill Workflow 新增三端低阶交付 `skill-shipper` subagent 与 `write-great-skill` 轻量档位衔接**：新增 `.claude/agents/skill-shipper.md`（`sonnet` / `medium`）、`.codex/agents/skill-shipper.toml`（`skill_shipper`，`gpt-6.1-terra` / `medium`）与 `.agent/agents/skill-shipper.md`（`flash` 档位映射 Gemini 4 Hydrogen），并在根 `AGENTS.md` 的 `## Skill Workflow` 指定 Ship + Sync 统一委派对应低阶 subagent；`write-great-skill` Step 5 同步补充跨端中立衔接（优先委派项目 shipper 或低阶 `medium` effort subagent，且项目模型策略优先），避免交付阶段默认 `inherit` 主会话高阶模型。
+
 - **setup-rules 新增 `quick-proto` 与 `quick-play` 工作树快捷指令及技能隔离**：`catalog.json` 新增 `workspace` 分组约定 `proto.md`（由原 `assets/templates/proto/AGENTS.md` 升级至工作树根级规范，同时保留根 `CHANGELOG.md` 与 `products/prototype/CHANGELOG.md` 并清理旧 `products/` 局部 `AGENTS.md`）与 `play.md`（零重流程直出可运行演示、自包含真实感中文 Mock、自由 UI 迭代、豁免根日志与 `play` 分支隔离），分别与 `Core` + `Vibe Coding` 组成 `quick-proto` / `quick-play` 预设；`setup_rules.py` 新增 `quick-inspect`、`quick-plan`（零落盘临时快照预演）与 `quick-apply`（支持原地/复用/挂载已有分支，新建分支时交互选择 `--orphan` 或当前 `HEAD` 基线，继承主仓适配器与默认敏感守卫并在目标分支仅提交受管规范文件），主仓 `auto-update` 自动级联刷新已初始化的 `proto` / `play` 工作树；保持主仓 `.worktreeinclude` 原样服务其他 worktree，同时通过原生 `git worktree add` 绕过复制、目标工作树创建 `.claude/skills/` 阻断 Claude Code 主仓回退穿透、升级 `.cursor/worktrees.json` 排除 `proto|play` 及清理无本地 `skills-lock.json` 的误拷 `.agents/skills/` 实现双向技能隔离；`sensitive-guard.py` 补充主仓未初始化时回退读取当前工作树策略文件，`design.md` 同步改为引导 `setup-rules quick-proto`。
 
 - **setup-rules Antigravity 适配器交互式提问规则**：`gemini.md` 的 `Conversation rules` 新增规则，要求向用户提问、采访或确认（含是非确认）时始终调用 `ask_question` 工具，禁止在纯文本回复中直接发问。
