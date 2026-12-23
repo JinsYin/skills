@@ -104,7 +104,7 @@ Ordered by **consequence of violation**, not frequency. CRITICAL: immediate bug,
 
 ### 5. Database & migrations (HIGH)
 
-- `db-gauss-driver-selection` — `pg` aliased to exact `gaussdb-nodejs@0.2.3`, plus pnpm peer override
+- `db-gauss-driver-selection` — `pg` aliased to exact `gaussdb-nodejs@0.2.3`, pnpm peer override, openGauss-only wire protocol (rejects standard PG)
 - `db-gauss-pool-provider` — One pool, `error` listener, timeouts, `sha256Iterations: 'server'`, shutdown
 - `db-gauss-dependency-scope` — Driver and Drizzle only in packages that connect
 - `db-gauss-dialect` — No `ON CONFLICT`, no `gen_random_uuid()`, no `jsonb_build_object`
