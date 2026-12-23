@@ -12,7 +12,7 @@ tags: compose, docker-compose, profile
 ```yaml
 services:
   opengauss:            # default DB: no profiles -> starts with zero extra flags
-    image: opengauss/opengauss:5.0.0
+    image: enmotech/opengauss-lite:5.0.3
 
   mysql:                # backup DB: starts only when explicitly requested
     profiles: [mysql]
