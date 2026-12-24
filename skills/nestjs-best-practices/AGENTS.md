@@ -1,7 +1,7 @@
 # NestJS Best Practices
 
 > Generated from `rules/` by `scripts/build.sh`. Do not edit by hand.
-> Generated at: 2026-12-23 18:32:38
+> Generated at: 2026-12-25 10:00:00
 
 ## 1. Layering Discipline
 
@@ -898,6 +898,8 @@ Change schema by editing the Drizzle table, running `drizzle-kit generate`, and 
 ```json
 { "scripts": { "db:generate": "drizzle-kit generate" } }
 ```
+
+Pass flags directly via pnpm (`pnpm --filter <pkg> db:generate --name <slug>`); omit npm-style `--`, which pnpm forwards verbatim and breaks `drizzle-kit` option parsing.
 
 Apply the committed SQL only from the migrator job (`db-migration-dedicated-job`).
 

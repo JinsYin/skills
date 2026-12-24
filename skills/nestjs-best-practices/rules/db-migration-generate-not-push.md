@@ -23,4 +23,6 @@ Change schema by editing the Drizzle table, running `drizzle-kit generate`, and 
 { "scripts": { "db:generate": "drizzle-kit generate" } }
 ```
 
+Pass flags directly via pnpm (`pnpm --filter <pkg> db:generate --name <slug>`); omit npm-style `--`, which pnpm forwards verbatim and breaks `drizzle-kit` option parsing.
+
 Apply the committed SQL only from the migrator job (`db-migration-dedicated-job`).

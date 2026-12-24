@@ -60,6 +60,7 @@
 
 ### Fixed
 
+- **nestjs-best-practices `db:generate` pnpm 直接传参规范**：`rules/db-migration-generate-not-push.md` 补充经 pnpm 调用 `db:generate` 时直接传参（如 `pnpm --filter <pkg> db:generate --name <slug>`）、不要附带 npm 风格 `--` 分隔符（避免 pnpm 将 `--` 原样透传破坏 `drizzle-kit` 参数解析），并重建 `skills/nestjs-best-practices/AGENTS.md`（#96）。
 - **nestjs-best-practices 补充 `gaussdb-nodejs` 与标准 PostgreSQL 握手协议不兼容约束**：`rules/db-gauss-driver-selection.md` 的 Denylist 新增禁止以 `gaussdb-nodejs` 直连标准 PostgreSQL（如 `postgres:16`）的条目，说明驱动硬编码发送 Gauss 启动协议 `3.51`（`0x33`）会被 PG 回复 `0x76`（`received invalid response: 76`）并要求本地使用 openGauss；同步更新 `SKILL.md` 规则索引并重建 `AGENTS.md`（#92）。
 - **devops-best-practices 更新本地 openGauss 示例为 `enmotech/opengauss-lite` 并补充白名单与 MOT NUMA 避坑**：`rules/compose-parameterize-env.md` 将被 DaoCloud 白名单拒绝的 `opengauss/opengauss:5.0.0` 示例替换为 `${OPENGAUSS_REGISTRY:-docker.io}/enmotech/opengauss-lite:${OPENGAUSS_IMAGE_TAG:-5.0.3}`，注明完整版在非 NUMA 容器虚拟机（如 Apple Silicon / OrbStack）会触发 MOT 初始化崩溃且白名单拒绝命名空间时应为单服务提供默认 `docker.io` 的可覆盖镜像源变量；同步对齐 `rules/compose-optional-behind-profile.md` 示例并重建 `AGENTS.md`（#93）。
 - **self-improve agy 工具报错正文为空时回退提取 `error_details`**：`scripts/runtimes/agy.py` 处理工具结果步骤（`field 140`）时，在 `field 140.2.1` 正文为空且 `steps.error_details` 非空时依次回退提取 `error_details` 的 `field 2`/`3`，恢复 `[N] ERROR` 可读报错预览并消除空串导致的假 `[repeat-error]` 聚合（#89）。
