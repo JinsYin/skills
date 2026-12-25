@@ -43,6 +43,12 @@ FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
 TOML_HEADER_RE = re.compile(r"^\s*\[([^\[\]]+)\]\s*(?:#.*)?$")
 TOML_KV_RE = re.compile(r"^\s*(\"[^\"]+\"|'[^']+'|[A-Za-z0-9_-]+)\s*=\s*(.+?)\s*$")
 LEGACY_AGENTS_STUB_LINE_RE = re.compile(r"^@(?:.*/)?CLAUDE(?:\.local)?\.md$")
+AGENTS_RULES_DIRECTIVE_PREFIX = (
+    "- MUST first obey your active agent's rules (read before acting if absent from context):"
+)
+AGENTS_RULES_DIRECTIVE_RE = re.compile(
+    r"^\s*-\s+MUST\s+first\s+obey\s+your\s+active\s+agent's\s+rules\b"
+)
 CURSOR_CONVENTIONS_FRONTMATTER = (
     "---\n"
     "description: Project agent conventions and workflow rules\n"
@@ -229,6 +235,120 @@ def _strip_leading_frontmatter(text: str) -> str:
 def is_legacy_agents_stub(text: str) -> bool:
     non_empty = [ln.strip() for ln in text.splitlines() if ln.strip()]
     return bool(non_empty) and all(bool(LEGACY_AGENTS_STUB_LINE_RE.match(ln)) for ln in non_empty)
+
+
+def render_agents_rules_directive(adapters: Sequence[str], catalog: Dict[str, Any]) -> str:
+    selected = set(adapters)
+    base_ids = base_agent_adapter_ids(catalog)
+    active_ids = [aid for aid in base_ids if aid in selected] or base_ids
+    pointers = [
+        f"{catalog['adapters'][aid]['agent_name']} {catalog['adapters'][aid]['rules_pointer']}"
+        for aid in active_ids
+    ]
+    return f"{AGENTS_RULES_DIRECTIVE_PREFIX} {', '.join(pointers)}."
+
+
+def strip_agents_md_directive(text: str) -> str:
+    if not text:
+        return ""
+    lines = text.splitlines()
+    out: List[str] = []
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    just_removed = False
+
+    for line in lines:
+        m_fence = FENCE_RE.match(line)
+        if m_fence:
+            marker = m_fence.group(1)
+            if not in_fence:
+                in_fence = True
+                fence_char = marker[0]
+                fence_len = len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_len:
+                in_fence = False
+
+        if not in_fence and AGENTS_RULES_DIRECTIVE_RE.match(line):
+            just_removed = True
+            continue
+
+        if just_removed and not line.strip():
+            if not out or not out[-1].strip():
+                continue
+        if line.strip():
+            just_removed = False
+        out.append(line)
+
+    while out and not out[-1].strip():
+        out.pop()
+    if not out:
+        return ""
+    return "\n".join(out) + "\n"
+
+
+def merge_agents_md_directive(
+    existing_text: Optional[str],
+    adapters: Sequence[str],
+    catalog: Dict[str, Any],
+) -> bytes:
+    directive = render_agents_rules_directive(adapters, catalog)
+    cleaned = strip_agents_md_directive(existing_text or "")
+    if not cleaned.strip():
+        return f"# Project Conventions\n\n{directive}\n".encode("utf-8")
+
+    lines = cleaned.splitlines()
+    start_idx = 0
+    if lines and lines[0].strip() == "---":
+        for idx in range(1, len(lines)):
+            if lines[idx].strip() == "---":
+                start_idx = idx + 1
+                break
+
+    h1_idx: Optional[int] = None
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    for idx in range(start_idx, len(lines)):
+        line = lines[idx]
+        m_fence = FENCE_RE.match(line)
+        if m_fence:
+            marker = m_fence.group(1)
+            if not in_fence:
+                in_fence = True
+                fence_char = marker[0]
+                fence_len = len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_len:
+                in_fence = False
+        if not in_fence and line.startswith("# "):
+            h1_idx = idx
+            break
+
+    if h1_idx is not None:
+        before = lines[: h1_idx + 1]
+        after = lines[h1_idx + 1 :]
+        while after and not after[0].strip():
+            after.pop(0)
+        if not after:
+            merged_lines = before + ["", directive]
+        elif after[0].lstrip().startswith("- "):
+            merged_lines = before + ["", directive] + after
+        else:
+            merged_lines = before + ["", directive, ""] + after
+    else:
+        before = lines[:start_idx]
+        after = lines[start_idx:]
+        while after and not after[0].strip():
+            after.pop(0)
+        sep_before = [""] if before else []
+        if not after:
+            merged_lines = before + sep_before + ["# Project Conventions", "", directive]
+        elif after[0].lstrip().startswith("- "):
+            merged_lines = before + sep_before + [directive] + after
+        else:
+            merged_lines = before + sep_before + [directive, ""] + after
+
+    return ("\n".join(merged_lines) + "\n").encode("utf-8")
 
 
 def is_legacy_skillsw_script(text: str) -> bool:
@@ -1887,6 +2007,17 @@ def do_inspect(root: Path, is_git: bool, home: Path, catalog: Dict[str, Any]) ->
     for lf in legacy_root_docs["files"]:
         drift.append({"path": lf, "status": "legacy_migration_needed"})
 
+    if rules_state["initialized"] and rules_state["has_agents_md"] and not legacy_root_docs["has_claude_md"]:
+        agents_p = root / "AGENTS.md"
+        agents_txt = agents_p.read_text(encoding="utf-8", errors="replace")
+        exp_agents_b = merge_agents_md_directive(
+            agents_txt,
+            rules_state["installed_base_agents"] or base_agent_adapter_ids(catalog),
+            catalog,
+        )
+        if agents_p.read_bytes() != exp_agents_b:
+            drift.append({"path": "AGENTS.md", "status": "outdated"})
+
     expected_conv_md = (
         assemble_conventions_markdown(installed_convs, catalog, custom_sections) if installed_convs else None
     )
@@ -2780,7 +2911,7 @@ def build_plan(
                         "sync setup-worktree-unix skills copy command",
                     )
 
-    # 7. Ensure single root AGENTS.md (`# Project Conventions`) & migrate legacy root files
+    # 7. Ensure single root AGENTS.md (`# Project Conventions` + rules-first directive) & migrate legacy root files
     agents_p = root / "AGENTS.md"
     claude_md_p = root / "CLAUDE.md"
     claude_local_p = root / "CLAUDE.local.md"
@@ -2795,7 +2926,8 @@ def build_plan(
         or agents_is_stub
         or existing_rules_state["initialized"]
     ):
-        claude_md_bytes = claude_md_p.read_bytes()
+        claude_md_txt = claude_md_p.read_text(encoding="utf-8", errors="replace")
+        migrated_agents_bytes = merge_agents_md_directive(claude_md_txt, adapters, catalog)
         if not agents_p.exists():
             ops.append(
                 {
@@ -2803,32 +2935,50 @@ def build_plan(
                     "abs_path": str(agents_p),
                     "scope": "project",
                     "action": "create",
-                    "content": claude_md_bytes,
+                    "content": migrated_agents_bytes,
                     "executable": False,
-                    "detail": "migrate CLAUDE.md project conventions to AGENTS.md",
+                    "detail": "migrate CLAUDE.md project conventions to AGENTS.md with agent rules directive",
                 }
             )
             plan_delete("CLAUDE.md", claude_md_p, "migrated to AGENTS.md")
         elif agents_is_stub:
-            if agents_p.read_bytes() != claude_md_bytes:
+            if agents_p.read_bytes() != migrated_agents_bytes:
                 ops.append(
                     {
                         "path": "AGENTS.md",
                         "abs_path": str(agents_p),
                         "scope": "project",
                         "action": "update",
-                        "content": claude_md_bytes,
+                        "content": migrated_agents_bytes,
                         "executable": False,
                         "detail": "promote CLAUDE.md project conventions over legacy @CLAUDE* stub",
                     }
                 )
             plan_delete("CLAUDE.md", claude_md_p, "migrated to AGENTS.md")
         else:
-            agents_bytes = agents_p.read_bytes()
-            claude_md_stripped = claude_md_bytes.decode("utf-8", errors="replace").strip()
-            if agents_bytes == claude_md_bytes or claude_md_stripped == "# Project Conventions":
+            agents_txt = agents_p.read_text(encoding="utf-8", errors="replace")
+            agents_body = strip_agents_md_directive(agents_txt).strip()
+            claude_body = strip_agents_md_directive(claude_md_txt).strip()
+            if agents_body == claude_body or claude_body in ("", "# Project Conventions"):
                 plan_delete("CLAUDE.md", claude_md_p, "redundant with AGENTS.md")
-            elif "CLAUDE.md" not in explicit_remove_set:
+                if "AGENTS.md" not in explicit_remove_set:
+                    plan_merged_write(
+                        "AGENTS.md",
+                        agents_p,
+                        "project",
+                        merge_agents_md_directive(agents_txt, adapters, catalog),
+                        "sync active agent rules directive",
+                    )
+            elif "CLAUDE.md" in explicit_remove_set:
+                if "AGENTS.md" not in explicit_remove_set:
+                    plan_merged_write(
+                        "AGENTS.md",
+                        agents_p,
+                        "project",
+                        merge_agents_md_directive(agents_txt, adapters, catalog),
+                        "sync active agent rules directive",
+                    )
+            else:
                 record_error(
                     "AGENTS.md",
                     "Both `CLAUDE.md` and non-stub `AGENTS.md` exist with different contents; merge into `AGENTS.md` manually and pass `CLAUDE.md` in `remove_paths`.",
@@ -2841,21 +2991,31 @@ def build_plan(
                     "abs_path": str(agents_p),
                     "scope": "project",
                     "action": "update",
-                    "content": b"# Project Conventions\n",
+                    "content": merge_agents_md_directive(None, adapters, catalog),
                     "executable": False,
-                    "detail": "replace legacy @CLAUDE* stub with # Project Conventions",
+                    "detail": "replace legacy @CLAUDE* stub with # Project Conventions + agent rules directive",
                 }
             )
-        elif ensure_root_docs and not agents_p.exists():
+        elif agents_p.exists() and not agents_is_stub:
+            if "AGENTS.md" not in explicit_remove_set:
+                agents_txt = agents_p.read_text(encoding="utf-8", errors="replace")
+                plan_merged_write(
+                    "AGENTS.md",
+                    agents_p,
+                    "project",
+                    merge_agents_md_directive(agents_txt, adapters, catalog),
+                    "sync active agent rules directive",
+                )
+        elif (ensure_root_docs or (migrate_legacy_root and legacy_info["has_claude_local"])) and not agents_p.exists():
             ops.append(
                 {
                     "path": "AGENTS.md",
                     "abs_path": str(agents_p),
                     "scope": "project",
                     "action": "create",
-                    "content": b"# Project Conventions\n",
+                    "content": merge_agents_md_directive(None, adapters, catalog),
                     "executable": False,
-                    "detail": "bootstrap project conventions doc",
+                    "detail": "bootstrap project conventions doc with agent rules directive",
                 }
             )
 

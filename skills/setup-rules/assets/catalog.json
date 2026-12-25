@@ -153,24 +153,32 @@
     "claude": {
       "label": "Claude Code rules (.claude/rules/conventions.md)",
       "group": "agent",
+      "agent_name": "Claude Code",
+      "rules_pointer": "`.claude/rules/`",
       "conventions_target": ".claude/rules/conventions.md",
       "conventions_format": "markdown"
     },
     "codex": {
       "label": "Codex rules (.codex/config.toml developer_instructions)",
       "group": "agent",
+      "agent_name": "Codex",
+      "rules_pointer": "`.codex/config.toml` (`developer_instructions`)",
       "conventions_target": ".codex/config.toml",
       "conventions_format": "codex_toml"
     },
     "cursor": {
       "label": "Cursor rules (.cursor/rules/conventions.mdc)",
       "group": "agent",
+      "agent_name": "Cursor",
+      "rules_pointer": "`.cursor/rules/`",
       "conventions_target": ".cursor/rules/conventions.mdc",
       "conventions_format": "cursor_mdc"
     },
     "antigravity": {
       "label": "Antigravity rules (.agent/rules/conventions.md, .agent/rules/antigravity.md)",
       "group": "agent",
+      "agent_name": "Antigravity",
+      "rules_pointer": "`.agent/rules/`",
       "conventions_target": ".agent/rules/conventions.md",
       "conventions_format": "antigravity_md",
       "files": [

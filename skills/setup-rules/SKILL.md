@@ -5,7 +5,7 @@ description: "Install or update project agent conventions, tool adapters, and se
 
 # setup-rules
 
-Assemble, never author. `assets/catalog.json` owns convention order, summaries, agent adapters, Cursor extras, subagent bundles, worktree presets, and sensitive defaults. Root keeps only `AGENTS.md` (`# Project Conventions`); `# Agent Conventions` writes per selected base agent (`claude` → `.claude/rules/conventions.md`, `codex` → `.codex/config.toml` `developer_instructions`, `cursor` → `.cursor/rules/conventions.mdc`, `antigravity` → `.agent/rules/conventions.md` + `.agent/rules/antigravity.md` `# Antigravity Conventions`). Run all inspection, planning, assembly, config merging, legacy migration, Git sync, and validation via `python3 <skill-dir>/scripts/setup_rules.py` (never hand-merge target configs).
+Assemble, never author. `assets/catalog.json` owns convention order, summaries, agent adapters, Cursor extras, subagent bundles, worktree presets, and sensitive defaults. Root keeps only `AGENTS.md` (`# Project Conventions`, headed by managed rules-first bullet mapping selected base agents to their rules paths with read-if-absent fallback); `# Agent Conventions` writes per selected base agent (`claude` → `.claude/rules/conventions.md`, `codex` → `.codex/config.toml` `developer_instructions`, `cursor` → `.cursor/rules/conventions.mdc`, `antigravity` → `.agent/rules/conventions.md` + `.agent/rules/antigravity.md` `# Antigravity Conventions`). Run all inspection, planning, assembly, config merging, legacy migration, Git sync, and validation via `python3 <skill-dir>/scripts/setup_rules.py` (never hand-merge target configs).
 
 | Mode | Behavior |
 |---|---|
@@ -59,7 +59,7 @@ Ask how user wants to proceed: refresh/migrate installed only, apply suggested a
 
 ## Auto-update (`setup-rules auto-update`)
 
-Refresh installed items from current assets without asking: pre-authorizes overwrites, legacy rule & heading migration (`CLAUDE.local.md` → all 4 base agents; `CLAUDE.md` promoted over `@CLAUDE*` stub to `AGENTS.md`; root `GEMINI.md` & `.agent/GEMINI.md` → `.agent/rules/conventions.md` + `.agent/rules/antigravity.md`; root `skillsw` removed; `## Design`/`## Proto` → `## Prototype`, `## Play` → `## Showcase`, `## Vibe Coding` dropped; legacy files deleted), and legacy sensitive-access auto-upgrade (including `~/` global shim when sensitive access installed). Skips interview and fresh `AGENTS.md` bootstrap.
+Refresh installed items from current assets without asking: pre-authorizes overwrites, syncs `AGENTS.md` rules-first bullet, legacy rule & heading migration (`CLAUDE.local.md` → all 4 base agents; `CLAUDE.md` promoted over `@CLAUDE*` stub to `AGENTS.md`; root `GEMINI.md` & `.agent/GEMINI.md` → `.agent/rules/conventions.md` + `.agent/rules/antigravity.md`; root `skillsw` removed; `## Design`/`## Proto` → `## Prototype`, `## Play` → `## Showcase`, `## Vibe Coding` dropped; legacy files deleted), and legacy sensitive-access auto-upgrade (including `~/` global shim when sensitive access installed). Skips interview and fresh `AGENTS.md` bootstrap.
 
 **1. Run.** `python3 <skill-dir>/scripts/setup_rules.py auto-update [--root <path>]` (stops if `initialized` false; keeps unmatched H2 sections appended last; skips and reports unparseable configs, custom `AGENTS.md`/`GEMINI.md`/`.agent/GEMINI.md`/`skillsw` conflicts, or incompatible Codex policies).
 
