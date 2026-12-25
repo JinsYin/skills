@@ -22,15 +22,15 @@
       "sourceType": "github"
     },
     "self-improve": {
-      "commit": "7d4dc119709ea966ccf07c78b5a211b722dce82a",
-      "computedHash": "2f89321b93bfdd0ba8d4cf4bb8c9771a562c665c4c609430f6f6413060603b75",
+      "commit": "cca9fdb0c13431cef66d2601a5758115a577dc8f",
+      "computedHash": "afd95b4c71d8600626724781dff9a9b2a2ff5bcac55c1b69b25a4239d0caf8be",
       "skillPath": "skills/self-improve/SKILL.md",
       "source": "JinsYin/skills",
       "sourceType": "github"
     },
     "setup-rules": {
-      "commit": "3885f82e140eef38e39a3bd70427b6210d3b7936",
-      "computedHash": "ab6e84d5f350ea772935c575a8c6c9d834b96d77729937dcb761e0401afb7982",
+      "commit": "cca9fdb0c13431cef66d2601a5758115a577dc8f",
+      "computedHash": "069f83c172d5bb28a5792e28d4d68104bef1598ca92d647812f1fd2c1c7a48a0",
       "skillPath": "skills/setup-rules/SKILL.md",
       "source": "JinsYin/skills",
       "sourceType": "github"
