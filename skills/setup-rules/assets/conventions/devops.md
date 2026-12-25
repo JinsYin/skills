@@ -4,7 +4,7 @@
 ### Development
 
 - MUST follow the rules matched by `*-best-practices` skills.
-- MUST slice development vertically by feature end-to-end: each slice implements one atomic capability across all necessary layers into a testable unit before starting the next; never slice horizontally across multiple features.
+- MUST slice specs, capability maps, and implementation vertically by feature: each unit delivers one atomic capability across all needed layers (frontend, backend, data) so it verifies end-to-end before the next; never split horizontally by frontend/backend, tech layer, or app directory (only standalone UI restoration and delivery split out).
 - Frontend implementations MUST build on code restored by `/design-to-code`, without adjusting styling or layout; if a required page, dialog, drawer, or component lacks code, MUST interview user to confirm style and layout.
 - MUST add Chinese comments for non-obvious logic, constraints, public APIs, and test intent.
 - Shell commands run in the login shell (zsh on macOS): quote globs and `=`-leading words (`--include='*.java'`, `echo '====='`; `[ ]` takes `=`, not `==`), write `${var}` before `[`, never name a variable `path` — zsh ties it to `PATH`, so later commands vanish and checks pass empty.
