@@ -1,5 +1,7 @@
 # Project Conventions
 
+- MUST first obey your active agent's rules (read before acting if absent from context): Claude Code `.claude/rules/`, Codex `.codex/config.toml` (`developer_instructions`), Cursor `.cursor/rules/`, Antigravity `.agent/rules/`.
+
 ## Core
 
 - MUST write skills in English.
