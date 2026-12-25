@@ -121,8 +121,10 @@ def find(cwd, ids):
     params = tuple(f'%"{u}"%' for u in uris)
     rows = []
     seen = set()
+    # 默认无参数时仅选顶层主会话；显式指定会话 ID 时放行子 Agent（nesting_depth > 0），便于直接复盘 [HEAVY-AGENT]
+    where = f"nesting_depth = 0 and ({clause})" if not ids else f"({clause})"
     for root in roots():
-        for r in summaries(f"nesting_depth = 0 and ({clause})", params, root=root):
+        for r in summaries(where, params, root=root):
             cid = r["conversation_id"]
             if cid not in seen and os.path.exists(os.path.join(root, "conversations", cid + ".db")):
                 seen.add(cid)
@@ -212,8 +214,18 @@ class AgySession(Session):
                         args = {"args": raw}
                     pending.append((cid, name))
                     ev = {"k": "call", "id": cid, "name": name, "key": tool_key(args), "sig": raw}
-                    if "subagent" in name.lower() or name in ("invoke_subagent", "spawn_agent"):
-                        ev["agent"] = clip(args.get("Description") or args.get("Task") or raw, 120)
+                    # 仅将启动子 Agent 的工具计为 AGENT，排除 manage_subagents / define_subagent 等非启动调用并优先取 Role 摘要
+                    lower = name.lower()
+                    if name in ("invoke_subagent", "spawn_agent") or (
+                        "subagent" in lower and not lower.startswith(("manage_", "define_"))
+                    ):
+                        role, prompt = args.get("Role"), args.get("Prompt")
+                        summary = (
+                            f"{role}: {prompt}"
+                            if role and prompt
+                            else (role or args.get("Description") or args.get("Task") or prompt or raw)
+                        )
+                        ev["agent"] = clip(summary, 120)
                     yield ev
                     for path, _ in skill_reads(f"{name} {raw}"):
                         yield {"k": "skill_loaded", "path": path}
