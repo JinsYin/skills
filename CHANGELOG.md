@@ -60,6 +60,7 @@
 
 ### Fixed
 
+- **devops-best-practices 更新本地 openGauss 示例为 `enmotech/opengauss-lite` 并补充白名单与 MOT NUMA 避坑**：`rules/compose-parameterize-env.md` 将被 DaoCloud 白名单拒绝的 `opengauss/opengauss:5.0.0` 示例替换为 `${OPENGAUSS_REGISTRY:-docker.io}/enmotech/opengauss-lite:${OPENGAUSS_IMAGE_TAG:-5.0.3}`，注明完整版在非 NUMA 容器虚拟机（如 Apple Silicon / OrbStack）会触发 MOT 初始化崩溃且白名单拒绝命名空间时应为单服务提供默认 `docker.io` 的可覆盖镜像源变量；同步对齐 `rules/compose-optional-behind-profile.md` 示例并重建 `AGENTS.md`（#93）。
 - **self-improve agy 工具报错正文为空时回退提取 `error_details`**：`scripts/runtimes/agy.py` 处理工具结果步骤（`field 140`）时，在 `field 140.2.1` 正文为空且 `steps.error_details` 非空时依次回退提取 `error_details` 的 `field 2`/`3`，恢复 `[N] ERROR` 可读报错预览并消除空串导致的假 `[repeat-error]` 聚合（#89）。
 - **self-improve agy 显式 ID 查表放行子 Agent 与过滤非启动类 subagent 工具**：`scripts/runtimes/agy.py` 的 `find()` 仅在未指定会话 ID 时限制 `nesting_depth = 0`，显式传入 ID 时放行子 Agent 会话以便直接复盘 `[HEAVY-AGENT]`；`events()` 排除 `manage_*` / `define_*` 工具避免 `manage_subagents` 产生假 `AGENT` 行，并优先提取 Antigravity `invoke_subagent` 的 `Role` 与 `Prompt` 作为可读摘要（#87）。
 - **self-improve agy 子 Agent 时间戳、模型回退与截断提示头剥离**：`scripts/runtimes/agy.py` 不再把 `gen_metadata.11`（单次调用耗时 Duration）误当作时间戳，`subagents()` 改从 `steps.metadata` 提取真实起止时间，修复子 Agent `wall` 失真与 `start` 落到 1970 年导致轮次和 `[skill-cost]` 漏计子 Agent Token 的问题，并过滤末尾失败调用产生的 `unknown` 模型名；同时在 `field 140` 结果解析中剥离 Antigravity 超长输出截断提示头，恢复报错预览并消除假 `[repeat-error]` 聚合（#82）。

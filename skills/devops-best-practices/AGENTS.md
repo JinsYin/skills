@@ -1,7 +1,7 @@
 # DevOps Best Practices
 
 > Generated from `rules/` by `scripts/build.sh`. Do not edit by hand.
-> Generated at: 2026-12-01 10:48:23
+> Generated at: 2026-12-23 18:32:38
 
 ## 1. Image Build
 
@@ -612,7 +612,7 @@ Consume healthcheck in dependents via `depends_on` + `condition: service_healthy
 ```yaml
 services:
   opengauss:            # default DB: no profiles -> starts with zero extra flags
-    image: opengauss/opengauss:5.0.0
+    image: enmotech/opengauss-lite:5.0.3
 
   mysql:                # backup DB: starts only when explicitly requested
     profiles: [mysql]
@@ -634,15 +634,17 @@ Dev machines vary in occupied host ports, registry mirrors, and test DB versions
 ```yaml
 services:
   opengauss:
-    image: ${DOCKER_REGISTRY_MIRROR:-docker.m.daocloud.io}/opengauss/opengauss:${OPENGAUSS_IMAGE_TAG:-5.0.0}
+    image: ${OPENGAUSS_REGISTRY:-docker.io}/enmotech/opengauss-lite:${OPENGAUSS_IMAGE_TAG:-5.0.3}
     ports:
       # Override OPENGAUSS_HOST_PORT=5433 in .env if host 5432 is busy
       - "${OPENGAUSS_HOST_PORT:-5432}:5432"
 ```
 
+Local openGauss: use multi-arch `enmotech/opengauss-lite` (avoids MOT NUMA crash on non-NUMA VMs like Apple Silicon/OrbStack, needs no `privileged`); default registry to `docker.io` because `docker.m.daocloud.io` allowlist rejects `opengauss/*` and `enmotech/opengauss-lite`.
+
 Four rules:
 
-- **Always provide defaults (`${VAR:-default}`); ban `${VAR:?error}` / `${VAR?error}`:** Fresh clones boot zero-config (default mirror `${DOCKER_REGISTRY_MIRROR:-docker.m.daocloud.io}`). `?` aborts startup when `.env` missing.
+- **Always provide defaults (`${VAR:-default}`); ban `${VAR:?error}` / `${VAR?error}`:** Fresh clones boot zero-config (`${DOCKER_REGISTRY_MIRROR:-docker.m.daocloud.io}` for mirrored images; per-service `${<SVC>_REGISTRY:-docker.io}` when mirror allowlist rejects namespace, e.g. `enmotech/opengauss-lite`). `?` aborts startup when `.env` missing.
 - **Keep distinct from Dockerfile `BASE_REGISTRY`:** Compose mixes `library/` and third-party namespaces → bare hostname (`DOCKER_REGISTRY_MIRROR`); Dockerfile needs trailing-slash prefix (`BASE_REGISTRY`, `image-base-registry-arg`). Distinct names avoid `.env` collisions.
 - **Gitignore `.env`, commit `.env.example`:** List every overridable var with comments in `.env.example`.
 - **Parameterize host ports only, never container ports:** Container port changes cascade through healthchecks and service URLs.
