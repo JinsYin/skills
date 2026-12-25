@@ -1,7 +1,7 @@
 # NestJS Best Practices
 
 > Generated from `rules/` by `scripts/build.sh`. Do not edit by hand.
-> Generated at: 2026-12-01 15:51:47
+> Generated at: 2026-12-23 18:32:38
 
 ## 1. Layering Discipline
 
@@ -718,6 +718,7 @@ Connect to GaussDB and openGauss through `gaussdb-nodejs` (Huawei `node-postgres
 | Unscoped `gaussdb-node` (≤ 0.2.2) | Did not receive 0.2.3; no `sha256Iterations` |
 | `npm install gaussdb-node@0.2.3` | That version is not the fork; the fork is installed only via `npm:gaussdb-nodejs@0.2.3` |
 | Upstream `pg` on a Gauss target | No Gauss SHA256 password authentication |
+| `gaussdb-nodejs` on standard PostgreSQL (`postgres:16`) | Sends Gauss protocol `3.51` (`0x33`); PG replies `0x76` (`received invalid response: 76`). Run openGauss locally |
 | `postgres` (postgres.js), `drizzle-orm/postgres-js` | No Gauss fork |
 | `gaussdb-nodejs` with a caret | `^0.2.3` floats a 0.x driver; bump the pin after auth works on every target |
 
