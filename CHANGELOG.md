@@ -60,6 +60,7 @@
 
 ### Fixed
 
+- **setup-rules DevOps 垂直切片规则覆盖 spec 与能力地图**：改写 `skills/setup-rules/assets/conventions/devops.md` 垂直切片条款，将作用范围明确提前至 spec、能力地图与实现，要求每个增量跨前后端与数据层可立即端到端验证，点名禁止按前后端、技术层或应用目录水平拆分（仅独立 UI 还原与交付拆出），修复原规则仅写 `development` 导致 spec 拆分阶段不生效的问题（#99）。
 - **addyspec `spec` Phase 0 能力地图按业务能力纵切**：`skills/addyspec/SKILL.md` 的 `## Supplements` 新增 `spec` 补充规则，明确 Phase 0 产出 `spec/capability-map.md` 时按端到端业务能力纵切（每个模块 spec 覆盖验证该能力所需的全部前后端与数据层），禁止按前后端、技术层或应用目录水平拆分，仅豁免独立 0→1 UI 还原与 `spec/SPEC-delivery.md`（#98）。
 - **nestjs-best-practices `db:generate` pnpm 直接传参规范**：`rules/db-migration-generate-not-push.md` 补充经 pnpm 调用 `db:generate` 时直接传参（如 `pnpm --filter <pkg> db:generate --name <slug>`）、不要附带 npm 风格 `--` 分隔符（避免 pnpm 将 `--` 原样透传破坏 `drizzle-kit` 参数解析），并重建 `skills/nestjs-best-practices/AGENTS.md`（#96）。
 - **nestjs-best-practices 补充 `gaussdb-nodejs` 与标准 PostgreSQL 握手协议不兼容约束**：`rules/db-gauss-driver-selection.md` 的 Denylist 新增禁止以 `gaussdb-nodejs` 直连标准 PostgreSQL（如 `postgres:16`）的条目，说明驱动硬编码发送 Gauss 启动协议 `3.51`（`0x33`）会被 PG 回复 `0x76`（`received invalid response: 76`）并要求本地使用 openGauss；同步更新 `SKILL.md` 规则索引并重建 `AGENTS.md`（#92）。
