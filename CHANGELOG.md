@@ -8,6 +8,8 @@
 
 ### Added
 
+- **`addyspec` 新增 `/addyspec design-to-code` 子命令并在全流程中引导使用**：`skills/addyspec/SKILL.md` 的 `description` 与 `Dispatch` 表新增 `design-to-code` 本地子命令（透传 `$ARGUMENTS` 调用 `/design-to-code`），Step 2/3 针对 `disable-model-invocation: true` 技能改为检查已安装技能目录并读取 `SKILL.md`（缺失时提示 `npx skills add jinsyin/skills --skill design-to-code`）；`Supplements` 新增 `design-to-code` 前置校验（兼容 `restyle`）与 0→1 交接规则，并在 `spec`、`plan`（含 `build auto` Step 3 拦截 0→1 独立 UI 还原 spec）与 `build` Stage 1 统一引导使用 `/addyspec design-to-code`；同步更新 `skills/setup-rules/assets/conventions/sdd/addy.md` 将 Addy 约定中的 `/design-to-code` 引导改为 `/addyspec design-to-code`。
+
 - **setup-rules 自动在根 `AGENTS.md` 顶部托管多端 rules 优先遵守与回退读取规则**：`catalog.json` 为 4 个基础 Agent 适配器补充 `agent_name` 与目录级 `rules_pointer`（Claude Code → `.claude/rules/`、Codex → `.codex/config.toml` (`developer_instructions`)、Cursor → `.cursor/rules/`、Antigravity → `.agent/rules/`）；`setup_rules.py` 在 `setup-rules`、`update`、`auto-update`、`prototype`/`showcase` 工作树预设及遗留根文档迁移中自动在 `AGENTS.md` 的 `# Project Conventions` 正下方注入并按已启用基础适配器动态同步首条 `MUST` 规则（要求首先遵守当前活跃 Agent 的 rules，且若上下文尚未注入则在行动前先读取对应路径），同时保留用户自定义正文与章节并在 `inspect` 中纳入 `AGENTS.md` drift 检测。
 
 - **Skill Workflow 新增三端低阶交付 `skill-shipper` subagent 与 `write-great-skill` 轻量档位衔接**：新增 `.claude/agents/skill-shipper.md`（`sonnet` / `medium`）、`.codex/agents/skill-shipper.toml`（`skill_shipper`，`gpt-6.1-terra` / `medium`）与 `.agent/agents/skill-shipper.md`（`flash` 档位映射 Gemini 4 Hydrogen），并在根 `AGENTS.md` 的 `## Skill Workflow` 指定 Ship + Sync 统一委派对应低阶 subagent；`write-great-skill` Step 5 同步补充跨端中立衔接（优先委派项目 shipper 或低阶 `medium` effort subagent，且项目模型策略优先），避免交付阶段默认 `inherit` 主会话高阶模型。
