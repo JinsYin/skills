@@ -70,6 +70,7 @@
 
 ### Fixed
 
+- **self-improve agy 适配器识别 `$skill` 手动调用语法**：`scripts/runtimes/agy.py` 在 `events()` 处理用户输入（`st == USER`）时新增小写开头技能名匹配正则 `MANUAL`，与原有 `/` 斜杠命令合并去重，修复 Antigravity 中 `$gsdspec` 等手动调用在 digest 中被误标为 `auto` 的问题，并避免误捕获 `$HOME` 环境变量或 `$100` 金额（#109）。
 - **setup-rules DevOps 垂直切片规则覆盖 spec 与能力地图**：改写 `skills/setup-rules/assets/conventions/devops.md` 垂直切片条款，将作用范围明确提前至 spec、能力地图与实现，要求每个增量跨前后端与数据层可立即端到端验证，点名禁止按前后端、技术层或应用目录水平拆分（仅独立 UI 还原与交付拆出），修复原规则仅写 `development` 导致 spec 拆分阶段不生效的问题（#99）。
 - **addyspec `spec` Phase 0 能力地图按业务能力纵切**：`skills/addyspec/SKILL.md` 的 `## Supplements` 新增 `spec` 补充规则，明确 Phase 0 产出 `spec/capability-map.md` 时按端到端业务能力纵切（每个模块 spec 覆盖验证该能力所需的全部前后端与数据层），禁止按前后端、技术层或应用目录水平拆分，仅豁免独立 0→1 UI 还原与 `spec/SPEC-delivery.md`（#98）。
 - **nestjs-best-practices `db:generate` pnpm 直接传参规范**：`rules/db-migration-generate-not-push.md` 补充经 pnpm 调用 `db:generate` 时直接传参（如 `pnpm --filter <pkg> db:generate --name <slug>`）、不要附带 npm 风格 `--` 分隔符（避免 pnpm 将 `--` 原样透传破坏 `drizzle-kit` 参数解析），并重建 `skills/nestjs-best-practices/AGENTS.md`（#96）。

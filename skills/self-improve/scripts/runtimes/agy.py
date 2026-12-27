@@ -18,6 +18,8 @@ ROOT = os.path.expanduser("~/.gemini/antigravity")
 EXIT = re.compile(r"^[ \t]*(?:The c|C)ommand exited with code (-?\d+)\.?$", re.M)
 OUT = re.compile(r"\n[ \t]*(?:Command output|Output|Stdout):")
 TRUNC = re.compile(r"^The tool's output was truncated due to being too long\.[^\n]*\n(?:\r?\n)*(?:Here is a preview[^\n]*:\r?\n)?")
+# 手动 `$skill` 调用语法（限定小写字母开头，避开 `$HOME` 等全大写环境变量与 `$100` 数字金额）
+MANUAL = re.compile(r"(?:^|\s)\$([a-z][a-z0-9._:-]*)")
 # 已观察到的字段号（无官方 schema）：step_type 14 = 用户输入，15 = 模型回合（含工具调用），
 # 23 = 上下文压缩摘要（field 30.5），带 field 140 的 step = 工具结果（metadata field 4.1 含 call_id）
 USER, PLANNER, COMPACT = 14, 15, 23
@@ -204,7 +206,9 @@ class AgySession(Session):
             if st == USER:
                 t = text(one(p, 19, 2)).strip()
                 if t:
-                    yield {"k": "user", "text": t, "manual": [t[1:].split()[0]] if t.startswith("/") else []}
+                    # 同时识别 `/cmd` 与 `$skill` 手动调用语法，保序去重
+                    manual = list(dict.fromkeys(([t[1:].split()[0]] if t.startswith("/") else []) + MANUAL.findall(t)))
+                    yield {"k": "user", "text": t, "manual": manual}
             elif st == PLANNER:
                 for c in get(p, 20, 7):
                     cid, name, raw = text(one(c, 1)), text(one(c, 2)) or "?", text(one(c, 3))
