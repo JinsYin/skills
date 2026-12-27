@@ -55,7 +55,7 @@ Arg = the Phase number, optionally followed by `plan-phase` flags (`--tdd`, `--m
 
 ### 1 — Research pass: a grounded `RESEARCH.md`
 
-Hand control to `plan-phase` in **research-only mode** so it spawns `gsd-phase-researcher`, writes `{phase}-RESEARCH.md`, and exits before the planner. The researcher carries Context7 tools, so the gate fires *inside* the research; your job is to attach the discipline so grounding happens before any external-behavior claim is recorded. Triggers and method: `common.md` §D.
+Ground external-behavior claims **in the main context first** per `common.md` §D (gsd subagents often lack Context7 MCP tools; degrade to official-docs search when Context7 MCP is unavailable), then hand control to `plan-phase` in **research-only mode** (`gsd-phase-researcher` writes `{phase}-RESEARCH.md` and exits before the planner), passing those verified facts alongside the verbatim constraint block below so the researcher records them without fabricating lookups.
 
 Invoke with the Phase number and this **verbatim** constraint block:
 

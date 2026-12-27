@@ -45,16 +45,13 @@ The first `--flag` in `$ARGUMENTS` picks the mode; the rest are that mode's args
 
 **Typical chain**: `--discuss-phase` → `--plan-phase` → `--plan-review` → `--replan-phase` → `/gsd:execute-phase` → (at a checkpoint) `--vrf-autorun` → `--vrf-review` → `--vrf-approved` → `--uat-phase` / `--uat-autorun` → `--uat-quickfix` / `--uat-planfix` → `--code-review`.
 
-## Codex adapter
+## Runtime adapters (Codex / Antigravity)
 
-In Codex, translate this wrapper instead of rewriting it:
+Outside Claude Code, translate this wrapper instead of rewriting it:
 
-- `$ARGUMENTS` = the text after `$gsdspec`.
-- `Skill("gsd:<name>", args="…")` = run `.codex/skills/gsd-<name>/SKILL.md` with args as `{{GSD_ARGS}}`.
-- `AskUserQuestion`: only map it to `request_user_input` if your Codex build truly renders an interactive picker; otherwise (the usual Codex case) do **not** force it. Before any choice among options or plans, print each option's core content in your reply, list the choices as a numbered Markdown list, then **stop and wait** for the user's text reply. Never self-answer a prompt the user never saw.
-- Claude tool names are intent labels; use the equivalent Codex tools.
-- Preserve wrapper boundaries: if GSD owns the edit, don't make it here.
-- Where a subagent is used (`--uat-autorun`'s execution layer), run those sections inline if you have no equivalent — the split saves tokens, it isn't a correctness requirement.
+- **Paths & arguments**: Codex reads `$ARGUMENTS` after `$gsdspec` and runs `.codex/skills/gsd-<name>/SKILL.md` (args as `{{GSD_ARGS}}`). Antigravity runs `.agents/skills/gsd-<name>/SKILL.md` and resolves GSD workflows/references under project `.agents/gsd-core/` first — ignore hardcoded `@~/.claude/gsd-core/...` pointers when local `.agents/gsd-core/` exists to avoid failed reads.
+- **User prompts**: Antigravity maps `AskUserQuestion` to `ask_question`. Codex maps it to `request_user_input` only when an interactive picker renders; otherwise print each option's core content as a numbered Markdown list, then **stop and wait** for the user's text reply. Never self-answer a prompt the user never saw.
+- **Tools & boundaries**: Claude tool names are intent labels (Antigravity maps subagents to `invoke_subagent`). Preserve wrapper boundaries: if GSD owns the edit, don't make it here. Where a subagent is used (`--uat-autorun`'s execution layer), run inline if unavailable — the split saves tokens, not correctness.
 
 ---
 

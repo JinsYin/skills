@@ -70,6 +70,7 @@
 
 ### Fixed
 
+- **gsdspec 补充 Antigravity 运行时适配并统一 plan-phase Context7 主上下文核证口径**：`SKILL.md` 将 `## Codex adapter` 扩展为 `## Runtime adapters (Codex / Antigravity)`，明确 Antigravity 下走 `.agents/skills/gsd-<name>/SKILL.md` 与本地 `.agents/gsd-core/`（覆盖上游硬编码 `@~/.claude/gsd-core/...` 避免读文件报错）并映射 `ask_question` / `invoke_subagent`；`references/plan.md` `--plan-phase` Step 1 改为遵循 `common.md` §D 在主上下文先完成外部技术文档核证再传入研究阶段，消除与 §D「禁止经子 Agent 查 Context7」的内部矛盾（#112）。
 - **spring-boot-best-practices 补充 GaussDB Distributed GSI 运行期 DML 限制**：`rules/db-distributed-unique-index.md` 补充非分布列 `UNIQUE`（含新建表内联约束与显式 GSI）在分布式 GaussDB 下禁止 `UPDATE` 修改 GSI 分布键列且含 GSI 表拒绝 `SELECT ... FOR UPDATE` / `UPSERT` / `MERGE INTO` / `IUD RETURNING` 的约束，明确非 GSI 列走精确 `lambdaUpdate().set(...)`、变更 GSI 列走同事务保留 `id`/`createdAt` 的 `DELETE + INSERT`（捕获 `DuplicateKeyException` 重抛 unchecked 业务异常回滚）并用普通 `selectById` 替代 `FOR UPDATE`；同步微调 `SKILL.md` 索引并重建 `AGENTS.md`（#111）。
 - **self-improve agy 适配器识别 `$skill` 手动调用语法**：`scripts/runtimes/agy.py` 在 `events()` 处理用户输入（`st == USER`）时新增小写开头技能名匹配正则 `MANUAL`，与原有 `/` 斜杠命令合并去重，修复 Antigravity 中 `$gsdspec` 等手动调用在 digest 中被误标为 `auto` 的问题，并避免误捕获 `$HOME` 环境变量或 `$100` 金额（#109）。
 - **setup-rules DevOps 垂直切片规则覆盖 spec 与能力地图**：改写 `skills/setup-rules/assets/conventions/devops.md` 垂直切片条款，将作用范围明确提前至 spec、能力地图与实现，要求每个增量跨前后端与数据层可立即端到端验证，点名禁止按前后端、技术层或应用目录水平拆分（仅独立 UI 还原与交付拆出），修复原规则仅写 `development` 导致 spec 拆分阶段不生效的问题（#99）。
