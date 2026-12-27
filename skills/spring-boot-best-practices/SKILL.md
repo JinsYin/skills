@@ -85,7 +85,7 @@ Graded by **consequence of violation**, not frequency: CRITICAL = immediate bug,
 - `db-migration-base-overlay` — Split base vs overlay by portable syntax; size overlays one per deployment target
 - `db-migration-locations-injection` — Inject Flyway locations via build profile while packaging all inactive overlays into JAR
 - `db-migration-immutable-after-apply` — Applied migrations are read-only; even comment edits break checksums and require `repair`
-- `db-distributed-unique-index` — Include distribution key in distributed unique constraints: inline on new tables, GSI on existing tables
+- `db-distributed-unique-index` — Include distribution key in distributed unique constraints (inline on new tables, GSI on existing) and avoid GSI-column `UPDATE`/`FOR UPDATE`
 - `db-gauss-dialect` — Gauss-family three rules: no `ON CONFLICT`, no `gen_random_uuid()`, no `jsonb_build_object`
 - `db-gauss-flyway-set-role` — Gauss-family DBs reject `SET ROLE`; register project-owned Flyway Plugin SPI, never shadow JARs or disabled validation, or all migrations abort
 - `db-gauss-driver-selection` — Pick Gauss JDBC/R2DBC coordinates from verified allowlist; some published versions are empty JARs or third-party-hosted
