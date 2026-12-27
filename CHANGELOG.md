@@ -24,6 +24,8 @@
 
 ### Changed
 
+- **`design-to-code` Re-entry 改为先基于 `progress.md` 源提交查 `git diff` 定向读取**：`skills/design-to-code/SKILL.md` 在 Step 2 `.design-to-code/progress.md` 补充 `source commit` 记录，并在 `### Re-entry on a wired app` 明确先运行 `git diff`（`proto` worktree 下为 `git -C .worktrees/proto diff`）仅读取变更 hunk 或目标行号范围，避免增量还原时整文件读取几十 KB 未改动的 `DESIGN.md` 与原型源码（#106）。
+
 - **setup-rules Core `PROMPTS.md` 约定改为直接末尾追加或仅读尾部**：`skills/setup-rules/assets/conventions/core.md` 将 `Log to root PROMPTS.md` 调整为 `Append to root PROMPTS.md` 并补充 `append directly or read tail only to avoid loading history`，避免长会话收口从第 1 行整读不断增长的历史提示词表触发 `BIG-RESULT` 上下文膨胀（#105）。
 
 - **`addyspec` 约束只读审阅与角色子代理内联目标 diff 并限定审阅范围**：`skills/addyspec/SKILL.md` 的 `Adapter` 新增条目，在委派内置只读审阅或角色子代理（含 `doubt-driven-development` 对抗复核代理）时直接内联目标 diff 或代码片段并将审阅限定在所提供范围内，避免缺少 shell `git diff` 能力的只读代理遍历全仓无关文件引发 `HEAVY-AGENT` Token 与耗时膨胀（#102）。

@@ -113,7 +113,7 @@ Prototype animation, form validation, routing, data fetching → project's `CLAU
 Mark every component shared by 2+ pages; Step 3 settles them before any page. Then write:
 
 - `.design-to-code/index.md`: per page id, prototype source line ranges, CSS selectors, states, shared components; `restyle` records structure only. Note CSS overrides hiding/moving a block; hidden blocks not ported
-- `.design-to-code/progress.md`: slices done with commits, decisions, gaps, sanctioned deviations; updated per slice. After context compaction read these two, not prototype
+- `.design-to-code/progress.md`: source commit, slices done with commits, decisions, gaps, sanctioned deviations; updated per slice. After context compaction read these two, not prototype
 - `scripts/visual-targets.mjs` (format in `visual-check.mjs` header): every page, each distinct overlay template (form/detail drawer, confirm dialog, sub-modal, dropdown, hover popover, toast), focused input state, and each spec state reachable by flag
 
 ### Step 3 — Build
@@ -144,7 +144,7 @@ Copy skill's `scripts/visual-check.mjs` to `<app>/scripts/`, ignore `.visual-che
 
 Prototype changes after plans wired code:
 
-- Port only changes user names, default newest non-empty `<products>/prototype/CHANGELOG.md` section (several lines: this app's) minus entries backporting landed code. Skip Step 0, and Step 1 unless DESIGN.md changed
+- Port only changes user names, default newest non-empty `<products>/prototype/CHANGELOG.md` section (several lines: this app's) minus entries backporting landed code. Start from `git diff` against `progress.md` source commit (`git -C .worktrees/proto diff` in proto worktree), reading only changed hunks or ranges so unchanged `DESIGN.md` and prototype stay out of context; skip Step 0, and Step 1 unless DESIGN.md changed
 - Rewrite only visual layer: JSX structure, classes, variants, copy. Existing `src/api/` and `src/hooks/` files untouched; new page gets new mock twins
 - Report every binding new prototype orphans (e.g. removed field); never delete silently
 - Update `index.md` and `visual-targets.mjs` for changed pages; Step 4 runs `--only` them
