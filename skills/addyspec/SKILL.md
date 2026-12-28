@@ -48,7 +48,8 @@ Command files are upstream verbatim, written for Claude Code plugin install. Tra
 
 - `agent-skills:<name>` → installed skill `<name>`.
 - `/<command>` inside command text (e.g. "run `/spec` first", "re-invoke `/build auto`") → `/addyspec <command>`.
-- Persona subagent `<name>` (Agent tool `subagent_type`) → subagent whose instructions are `references/personas/<name>.md` plus inputs command lists. User-defined same-name agent (e.g. `.claude/agents/<name>.md`) wins. Inline targeted diffs/excerpts and bound read-only personas to them — built-in reviewers lack shell `git diff` and otherwise crawl unrelated files. No subagent tool → run personas inline, one at a time; merge step unchanged.
+- Persona subagent `<name>` (Agent tool `subagent_type`) → subagent whose instructions are `references/personas/<name>.md` plus inputs command lists. User-defined same-name agent (e.g. `.claude/agents/<name>.md`) wins. No subagent tool → run personas inline, one at a time; merge step unchanged.
+- Read-only review/persona subagents (incl. `doubt-driven-development` reviewers) → inline targeted diffs/excerpts and bound review scope to them; built-in read-only subagents lack shell `git diff` and otherwise crawl unrelated files.
 - Upstream repo paths: `skills/<name>/…` → installed skill `<name>` dir; `references/<file>.md` → `references/shared/<file>.md` in any installed agent-skills skill.
 - Other Claude Code names (`CLAUDE.md`, Agent tool, plan mode) → your harness's equivalent.
 
