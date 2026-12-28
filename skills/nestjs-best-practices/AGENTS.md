@@ -1,7 +1,7 @@
 # NestJS Best Practices
 
 > Generated from `rules/` by `scripts/build.sh`. Do not edit by hand.
-> Generated at: 2026-12-25 10:00:00
+> Generated at: 2026-12-28 11:23:18
 
 ## 1. Layering Discipline
 
@@ -708,6 +708,7 @@ Connect to GaussDB and openGauss through `gaussdb-nodejs` (Huawei `node-postgres
 | Driver | `"pg": "npm:gaussdb-nodejs@0.2.3"` (exact) | One module instance |
 | Types | `"@types/pg"` (devDependency) | `gaussdb-nodejs` ships no typings |
 | Transitive `pg` | Root `pnpm.overrides` pinning the same alias | A library that depends on upstream `pg` reintroduces a driver without Gauss auth |
+| Protocol pin | Root `pnpm.overrides`: `"gaussdb-nodejs-protocol": "0.2.3"` | `gaussdb-nodejs@0.2.3` declares `^0.2.3` and floats to `0.2.4` (unused SM3 auth), missing on `npmmirror`/internal mirrors (404 in CI across workspace `drizzle-orm` apps) |
 | Peer range | `pnpm.peerDependencyRules.allowedVersions.pg = "0.2.3"` | `drizzle-orm` declares `pg >= 8`; the fork's version is `0.2.3` and a strict pnpm install fails closed |
 | ORM binding | `drizzle-orm/node-postgres` with an explicit `Pool` | `drizzle(connectionString)` builds its own pool and skips pool settings |
 
@@ -734,7 +735,10 @@ Upstream README alias `gaussdb-node@npm:gaussdb-nodejs@0.2.3` keeps old import p
   },
   "devDependencies": { "@types/pg": "8.23.1", "drizzle-kit": "0.31.11" },
   "pnpm": {
-    "overrides": { "pg": "npm:gaussdb-nodejs@0.2.3" },
+    "overrides": {
+      "pg": "npm:gaussdb-nodejs@0.2.3",
+      "gaussdb-nodejs-protocol": "0.2.3"
+    },
     "peerDependencyRules": { "allowedVersions": { "pg": "0.2.3" } }
   }
 }
