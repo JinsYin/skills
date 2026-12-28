@@ -13,4 +13,4 @@
 - Commit session changes only: scoped Conventional Commits with Chinese descriptions, no `Co-authored-by`.
 - Keep history linear (fast-forward merge, else `rebase`); avoid `git reset --hard`.
 - Log notable changes in Chinese under `[Unreleased]` in root `CHANGELOG.md` in `Keep a Changelog` format; cut versions only via `/version-release`.
-- Log to root `PROMPTS.md` (`# PROMPTS`, `| Time | Prompt |`, `YYYY-MM-DD HH:mm`) only user-invoked skills/commands (e.g. `/cmd`, `$skill`) or confirmed command suggestions (reconstruct as `/cmd ...`; skip plain chat): distill prompt + in-run answers to concise intent and key choices (`<br>` if multi-line), and commit with docs/changelog or task changes (never `--amend`).
+- Append to root `PROMPTS.md` (`# PROMPTS`, `| Time | Prompt |`, `YYYY-MM-DD HH:mm`; append directly or read tail only to avoid loading history) only user-invoked skills/commands (e.g. `/cmd`, `$skill`) or confirmed command suggestions (reconstruct as `/cmd ...`; skip plain chat): distill prompt + in-run answers to concise intent and key choices (`<br>` if multi-line), and commit with docs/changelog or task changes (never `--amend`).
