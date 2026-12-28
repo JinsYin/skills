@@ -142,7 +142,8 @@ steps:
         - *BASE_REGISTRY_ARG
         - MODULE=app-api
       skip_tls_verify: true
-    depends_on: [clone]                          # 无聚合步时显式触发 DAG 并行；有下游 depends_on 步时可省略
+    depends_on:
+      - clone                                    # 无聚合步时显式触发 DAG 并行；有下游 depends_on 步时可省略
     when:
       event:
         - push
@@ -168,7 +169,8 @@ steps:
         - *BASE_REGISTRY_ARG
         - *NPM_REGISTRY_ARG
       skip_tls_verify: true
-    depends_on: [clone]
+    depends_on:
+      - clone
     when:
       event:
         - push
@@ -177,9 +179,9 @@ steps:
 
 Optional `.drone.yml` patterns (only when `deploy/README.md` requires):
 
-- **Semi-offline archive upload**: add `tar_path: /drone/src/dist/images/<svc>-${DRONE_TAG:-latest}.tar` on Kaniko steps; wire downstream upload step with `depends_on: [build-api, build-frontend]`, drop `[clone]` on builds (`ci-drone-dag-parallelism`).
-- **Non-plugin `commands:` secrets**: inject via `environment.<VAR>: { from_secret: <name> }`, reference `$VAR` in shell (`secret-ci-from-store-only`).
-- **`promote` operational step**: add `promote` to top-level `trigger.event`; scope step with `when: { event: [promote], target: [<target>] }` (plus `ref: [refs/tags/*]` for tag-bound prod deploys), keep builds `[push, tag]` (`ci-explicit-event-scope`).
+- **Semi-offline archive upload**: add `tar_path: /drone/src/dist/images/<svc>-${DRONE_TAG:-latest}.tar` on Kaniko steps; wire downstream upload step with block-style `depends_on` listing build steps, drop `clone` on builds (`ci-drone-dag-parallelism`).
+- **Non-plugin `commands:` secrets**: inject via block-style `environment.<VAR>` + `from_secret`, reference `$VAR` in shell (`secret-ci-from-store-only`).
+- **`promote` operational step**: add `promote` to top-level `trigger.event`; scope step `when` with `event: promote` and `target` (plus `ref: refs/tags/*` for tag-bound prod deploys), keep builds on `push` / `tag` (`ci-explicit-event-scope`).
 - **Direct K8s deploy (no GitOps)**: read `references/direct-deploy.md` for 4-step pipeline, CI-secret `.env` auto-split, namespace-scoped RBAC.
 
 ```yaml
