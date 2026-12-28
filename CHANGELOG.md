@@ -72,6 +72,7 @@
 
 ### Fixed
 
+- **setup-rules GSD 约定补充直调 `/gsd-*` 时优先解析项目本地 `gsd-core` 目录**：`skills/setup-rules/assets/conventions/sdd/gsd.md` 新增本地 `.agents/gsd-core/` 或 `.claude/gsd-core/` 优先于 `~/.claude/gsd-core/` 的解析规则，覆盖用户绕过 `gsdspec` 直调第三方 `/gsd-*` 技能（`gsdspec/SKILL.md` 未加载）的场景，消除本地安装仓库首轮 `file does not exist` 重试与目录探测回合（#125）。
 - **devops-best-practices 规范 `.drone.yml` 块级 YAML 写法并禁止 `Dockerfile` 本地公网源回退**：`rules/ci-drone-annotated-steps.md` 新增 `.drone.yml` 统一使用多行块级 YAML（避免行内 `{}`/`[]` 折叠写法）要求，同步将 `rules/ci-drone-dag-parallelism.md`、`rules/ci-explicit-event-scope.md`、`references/delivery.md` 与 `references/direct-deploy.md` 示例及骨架中的行内流式语法统一改为块级写法；`rules/image-layer-cache-manifest-first.md` 补充遇镜像源 404 时必须在锁文件锁定镜像源已有版本、禁止在 `Dockerfile` 添加仅限本地的公网源（如 `registry.npmjs.org`）回退以免掩盖内网隔离 CI 构建失败；同步更新 `SKILL.md` 索引并重建 `AGENTS.md`（#120）。
 - **nestjs-best-practices `db-gauss-driver-selection` 补充锁定 `gaussdb-nodejs-protocol@0.2.3`**：在 `rules/db-gauss-driver-selection.md` 的声明表与根 `pnpm.overrides` 示例中新增 `"gaussdb-nodejs-protocol": "0.2.3"`，防止 `gaussdb-nodejs@0.2.3` 凭 `^0.2.3` 漂移至未同步到 `npmmirror`/内网镜像源的 `0.2.4`（仅增 `0.2.3` 未使用的 SM3 鉴权）导致内网 CI 构建 404（含共享可选 `pg` peer 快照的同仓 `drizzle-orm` 应用），并重建 `skills/nestjs-best-practices/AGENTS.md`（#119）。
 - **addyspec `Supplements` 视觉冻结脚本路径改为 `<app>/scripts/visual-freeze.sh` 适配 monorepo**：将 `skills/addyspec/SKILL.md` 的 `design-to-code` 与 `plan` 两处 `scripts/visual-freeze.sh` 改为 `<app>/scripts/visual-freeze.sh`（首次出现注明 `<app>` 为仓库根或 monorepo 前端目录），与 `design-to-code` 及 `setup-rules` 保持一致（#116）。
