@@ -49,7 +49,7 @@ The first `--flag` in `$ARGUMENTS` picks the mode; the rest are that mode's args
 
 Outside Claude Code, translate this wrapper instead of rewriting it:
 
-- **Paths & arguments**: Codex reads `$ARGUMENTS` after `$gsdspec` and runs `.codex/skills/gsd-<name>/SKILL.md` (args as `{{GSD_ARGS}}`). Antigravity runs `.agents/skills/gsd-<name>/SKILL.md` and resolves GSD workflows/references under project `.agents/gsd-core/` first — ignore hardcoded `@~/.claude/gsd-core/...` pointers when local `.agents/gsd-core/` exists to avoid failed reads.
+- **Paths & arguments**: Codex reads `$ARGUMENTS` after `$gsdspec` and runs `.codex/skills/gsd-<name>/SKILL.md` (args as `{{GSD_ARGS}}`). Antigravity runs `.agents/skills/gsd-<name>/SKILL.md` (or `.claude/skills/gsd-<name>/SKILL.md`) and resolves GSD workflows/references under project-local `.agents/gsd-core/` or `.claude/gsd-core/` before `~/.claude/gsd-core/` — ignore hardcoded `@~/.claude/gsd-core/...` pointers when a local dir exists to avoid failed reads.
 - **User prompts**: Antigravity maps `AskUserQuestion` to `ask_question`. Codex maps it to `request_user_input` only when an interactive picker renders; otherwise print each option's core content as a numbered Markdown list, then **stop and wait** for the user's text reply. Never self-answer a prompt the user never saw.
 - **Tools & boundaries**: Claude tool names are intent labels (Antigravity maps subagents to `invoke_subagent`). Preserve wrapper boundaries: if GSD owns the edit, don't make it here. Where a subagent is used (`--uat-autorun`'s execution layer), run inline if unavailable — the split saves tokens, not correctness.
 
