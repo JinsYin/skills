@@ -15,6 +15,6 @@
 - New page, or look `DESIGN.md` lacks: prototype in `.worktrees/proto` → `write-fspec` → `re-spec` (if feature spec exists) → `DESIGN.md` → `design-to-code`; other UI changes go straight into code, leaving prototype and `fspec` untouched until backfilled.
 - Backfill via `backfill-prototype`: add everything landed frontend shows and prototype lacks in one pass, then run chain above. Backfill before any new page or look so one `fspec` V records both.
 - Plans swap data implementations, wire APIs, and add guards (hide/disable existing elements) only—never touch classes, variants, tokens, layout, or copy.
-- `scripts/visual-freeze.sh` MUST pass on every plan branch; visual need found mid-plan stops task and routes to prototype chain above.
+- `<app>/scripts/visual-freeze.sh` (`<app>` = repo root or monorepo frontend dir) MUST pass on every plan branch; visual need found mid-plan stops task and routes to prototype chain above.
 - Page may ship on mock until backend ready; going live replaces `src/api/` forwarder and deletes mock twin in same task.
 - Commit after `backfill-prototype` or `design-to-code`, then invoke `self-improve`.

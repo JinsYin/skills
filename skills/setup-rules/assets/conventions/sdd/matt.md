@@ -14,7 +14,7 @@
 - `/to-spec`: record agreed test seams under Testing Decisions.
 - Product prototype means `.worktrees/proto/products/prototype/` per `Prototype`, never `/prototype`.
 - After each step, commit; with spec, also append spec comment: step, artifact path, commit. Spec body plus comments are the only handoff across sessions.
-- `/to-tickets` after `/design-to-code`: UI exists, so tickets cover backend, mock→live and guards only; acceptance cites `proto` branch `products/fspec/` locators and a passing `scripts/visual-freeze.sh`.
+- `/to-tickets` after `/design-to-code`: UI exists, so tickets cover backend, mock→live and guards only; acceptance cites `proto` branch `products/fspec/` locators and a passing `<app>/scripts/visual-freeze.sh`.
 - End each step by naming next command.
 
 ### Implement

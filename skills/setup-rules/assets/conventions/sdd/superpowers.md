@@ -23,7 +23,7 @@
 - After `brainstorming` completes the SPEC, ask me to confirm it has no issues; upon confirmation, mark it `reviewed`, run `writing-plans` in the current session to produce `ROADMAP.md`, and recommend a new session for the phase plans.
 - UI milestone (new page or new look): between `reviewed` and `writing-plans`, run product prototype (1→2: `backfill-prototype` first) → `write-fspec <prototype>` → `re-spec <spec>` → `stitch-extract-design-md` → `design-to-code`, each in fresh session; `re-spec` may instead resume `brainstorming` session. `writing-plans` then starts fresh.
 - The approved spec is truth; the roadmap's scope and phase boundaries are fixed up front.
-- On a `design-to-code` frontend, write into the global constraints of the spec, the roadmap and every plan that tasks only swap data, wire APIs and add guards, gated by `scripts/visual-freeze.sh`; `brainstorming` never designs UI, and any visual need leaves the milestone for the prototype chain.
+- On a `design-to-code` frontend, write into the global constraints of the spec, the roadmap and every plan that tasks only swap data, wire APIs and add guards, gated by `<app>/scripts/visual-freeze.sh`; `brainstorming` never designs UI, and any visual need leaves the milestone for the prototype chain.
 - No roadmap yet → write it this run and stop; otherwise plan exactly one phase, and only after the previous phase has executed.
 - Draft against the code that phase landed, never an earlier plan's text. Read by grep or line range: the roadmap's decisions, global constraints and this phase's rows, the spec chapters those rows name, upstream plans' `Interfaces · Produces`, and the code symbols tasks touch — every whole-file read is paid again after each compaction.
 - Write `<phase-num>-00.PATTERN.md` first, then draft each plan in its own fresh subagent in checklist order, handing it paths; each returns its plan path and `Interfaces · Produces`, the main session keeping only these for the checks below, so no single context holds the whole phase.
@@ -38,7 +38,7 @@
 - Order each task's headers `**Files:**`, `**Read first:**`, `**Interfaces:**`, `**Done:**`, then the steps.
 - `**Read first:**` = files the task modifies, plus the spec chapters and upstream `Interfaces · Produces` that are truth.
 - Keep `**Interfaces:**` exact, and put only verifiable assertions in `**Done:**` — source greps, observable behavior, test commands, CLI output — never subjective wording.
-- Any task touching frontend `src/` puts `scripts/visual-freeze.sh` exiting 0 in `**Done:**`; one taking a feature live adds `grep -rn '@/mocks/<feature>' src` printing nothing.
+- Any task touching frontend `src/` puts `<app>/scripts/visual-freeze.sh` exiting 0 in `**Done:**`; one taking a feature live adds `grep -rn '@/mocks/<feature>' src` printing nothing.
 - Write every step as a `- [ ]` checkbox on the TDD cycle: run steps give the exact command and exact expected failure, implementation steps give signatures and the few non-obvious decisions but never a method body.
 - Name concrete files, types, methods and constants throughout.
 - Paste only what the executor cannot derive: test method bodies, frozen fixtures, one worked example per repeating pattern, the exact lines an existing build or config file gains.
