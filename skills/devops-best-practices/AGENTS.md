@@ -1,7 +1,7 @@
 # DevOps Best Practices
 
 > Generated from `rules/` by `scripts/build.sh`. Do not edit by hand.
-> Generated at: 2026-12-23 18:32:38
+> Generated at: 2026-12-28 11:25:33
 
 ## 1. Image Build
 
@@ -106,7 +106,7 @@ COPY . ./
 RUN pnpm build
 ```
 
-Install in strict lockfile mode (`--frozen-lockfile` / `npm ci` / `mvn -o`), or cache hits can still resolve different versions from local dev.
+Install in strict lockfile mode (`--frozen-lockfile` / `npm ci` / `mvn -o`), or cache hits can still resolve different versions from local dev. Pin a mirror-present version in the lockfile when a mirror returns 404 — never add a local-only fallback to a public registry (`registry.npmjs.org`), which lets local builds pass while air-gapped CI fails 404 on the same lockfile.
 
 
 ### Split build and runtime stages so runner carries only the runtime
@@ -772,6 +772,7 @@ Align tool versions across pipeline steps (never build on `temurin-21`, run on `
 
 1. **File header**: title (`<Project> CI Pipeline（Drone CI + kaniko）`), purpose, per-step overview, trigger summary.
 2. **Before each step**: 1–4 lines covering role, parallelism/`depends_on`, trigger scope (`promote`/tag-only), required Drone secret names, caveats (`MODULE=` arg, Maven `-s`, etc.).
+3. **Block-style YAML**: write mappings and `- item` lists across lines (`platform`, `trigger`, `depends_on`, `from_secret`, `tags`, `when`) — skip inline `{}`/`[]` flow syntax so diffs stay clean and nested secrets/anchors stay readable.
 
 ```yaml
 # <Project> CI Pipeline（Drone CI + kaniko）
@@ -799,7 +800,7 @@ Drone switches execution mode implicitly across whole pipeline:
 Rules:
 
 1. **With fan-in step** (archive upload, manifest check): independent builds (`build-<module>`) omit `depends_on` to run parallel; fan-in lists every upstream step in `depends_on`.
-2. **Without fan-in step**: add `depends_on: [clone]` on independent builds to trigger DAG parallelism instead of sequential run.
+2. **Without fan-in step**: add `depends_on` listing `clone` on independent builds to trigger DAG parallelism instead of sequential run.
 3. **Mode-switch audit**: when adding first `depends_on` to sequential pipeline, audit remaining steps — every step reading prior workspace output must declare its own `depends_on`.
 
 **Example (semi-offline archive upload waiting on parallel Kaniko builds):**
@@ -812,7 +813,9 @@ steps:
       tar_path: /drone/src/dist/images/app-api-${DRONE_TAG:-latest}.tar
       # ...other kaniko settings
     when:
-      event: [push, tag]
+      event:
+        - push
+        - tag
 
   - name: build-frontend
     image: plugins/kaniko:1.13.7
@@ -820,7 +823,9 @@ steps:
       tar_path: /drone/src/dist/images/app-frontend-${DRONE_TAG:-latest}.tar
       # ...other kaniko settings
     when:
-      event: [push, tag]
+      event:
+        - push
+        - tag
 
   # 汇总所有镜像归档与 deploy 产物并上传文件服务；依赖全部镜像构建完成
   - name: upload-artifacts
@@ -837,7 +842,9 @@ steps:
       - build-api
       - build-frontend
     when:
-      event: [push, tag]
+      event:
+        - push
+        - tag
 ```
 
 
@@ -868,7 +875,7 @@ Pipeline `trigger` gates whether pipeline runs; step `when` gates which steps pa
 Enforce both layers:
 
 1. **Top-level `trigger:`** declares `ref:` (`refs/heads/master`, `refs/tags/*`) and `event:` (`push`, `tag`; add `promote` only when promote steps exist).
-2. **Every step** declares `when.event`; `promote` steps scope `when.target`; tag-bound prod deploys also scope `when.ref: [refs/tags/*]` (prevents promoting `:latest` branch builds) with `depends_on: [clone]` to skip rebuilds.
+2. **Every step** declares `when.event`; `promote` steps scope `when.target`; tag-bound prod deploys also scope `when.ref` to `refs/tags/*` (prevents promoting `:latest` branch builds) with `depends_on` listing `clone` to skip rebuilds.
 
 ```yaml
 trigger:
@@ -888,7 +895,8 @@ steps:
         - tag                     # promote does not rebuild images
 
   - name: deploy-prod
-    depends_on: [clone]
+    depends_on:
+      - clone
     when:
       event:
         - promote

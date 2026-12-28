@@ -15,7 +15,7 @@ Pipeline `trigger` gates whether pipeline runs; step `when` gates which steps pa
 Enforce both layers:
 
 1. **Top-level `trigger:`** declares `ref:` (`refs/heads/master`, `refs/tags/*`) and `event:` (`push`, `tag`; add `promote` only when promote steps exist).
-2. **Every step** declares `when.event`; `promote` steps scope `when.target`; tag-bound prod deploys also scope `when.ref: [refs/tags/*]` (prevents promoting `:latest` branch builds) with `depends_on: [clone]` to skip rebuilds.
+2. **Every step** declares `when.event`; `promote` steps scope `when.target`; tag-bound prod deploys also scope `when.ref` to `refs/tags/*` (prevents promoting `:latest` branch builds) with `depends_on` listing `clone` to skip rebuilds.
 
 ```yaml
 trigger:
@@ -35,7 +35,8 @@ steps:
         - tag                     # promote does not rebuild images
 
   - name: deploy-prod
-    depends_on: [clone]
+    depends_on:
+      - clone
     when:
       event:
         - promote

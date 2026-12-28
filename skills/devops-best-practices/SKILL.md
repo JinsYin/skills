@@ -83,7 +83,7 @@ Graded by **consequence of violation** and distance from root cause: CRITICAL = 
 - `image-base-registry-arg` — Parameterize trailing-slash base image prefix via global ARG (no hardcoded `/library/`) so local and CI both pull
 - `image-copy-artifact-exact-name` — COPY artifacts by exact filename; unmatched globs fail on last layer after full build
 - `image-entrypoint-exec-form-env` — Exec-form `ENTRYPOINT` skips shell expansion; wrap in K8s `command`/`args` when injecting `$JAVA_OPTS`
-- `image-layer-cache-manifest-first` — COPY dependency manifests and install in strict lockfile mode before source
+- `image-layer-cache-manifest-first` — COPY dependency manifests and install in strict lockfile mode before source; pin mirror-present versions instead of local public-registry fallbacks
 - `image-multistage-split` — Split builder and runner stages; keep compilers, source, private credentials out of prod images
 - `image-nginx-http-hardening` — Frontend `nginx.conf` slow-HTTP timeouts (`keepalive_time`), `server_tokens off`, SPA-safe security headers, and `add_header` repetition inside child `location`s
 - `image-nonroot-explicit-uid` — Non-root numeric `USER 1000:1000`; reuse `node` or remove pre-existing UID 1000; disable port redirects in non-root Nginx
@@ -116,10 +116,10 @@ Graded by **consequence of violation** and distance from root cause: CRITICAL = 
 
 - `ci-anchor-repeated-values` — Centralize registry, repo, Dockerfile, tag, step tool images (`KANIKO_IMAGE`/`DEPLOY_IMAGE` full refs), consumed mirror `build_args` (no empty `ALPINE_MIRROR`), `DRONE_OUTPUT` under `global-variables:` anchors
 - `ci-build-inside-container` — Pin explicit container images on build/deploy steps; air-gapped CI relays via offline `save`/`load`/`push` with public visibility or Runner pull auth
-- `ci-drone-annotated-steps` — Concise Chinese file-header overview and per-step purpose, trigger, secret, caveat comments in `.drone.yml`
-- `ci-drone-dag-parallelism` — Parallel independent builds (omit `depends_on` with fan-in step, else `depends_on: [clone]`); wire downstream steps via `depends_on`
+- `ci-drone-annotated-steps` — Concise Chinese header/step comments and block-style YAML (no inline `{}`/`[]`) in `.drone.yml`
+- `ci-drone-dag-parallelism` — Parallel independent builds (omit `depends_on` with fan-in step, else `depends_on` listing `clone`); wire downstream steps via `depends_on`
 - `ci-drone-platform-explicit` — Top-level `platform` (`os: linux`, team default `arch: arm64`) so Drone never defaults to wrong arch
-- `ci-explicit-event-scope` — Scope top-level `trigger` (`ref` + `event`) and every step `when.event` (plus `when.target` + `when.ref: [refs/tags/*]` for tag-bound `promote`)
+- `ci-explicit-event-scope` — Scope top-level `trigger` (`ref` + `event`) and every step `when.event` (plus `when.target` + `when.ref` `refs/tags/*` for tag-bound `promote`)
 - `ci-kaniko-image-build` — Build all images with pinned `*KANIKO_IMAGE` (`plugins/kaniko:1.13.7` or internal mirror), `DRONE_OUTPUT`, `context: .`, `skip_tls_verify: true`, consumed mirror `build_args`
 - `ci-tag-strategy-single-source` — Derive CI push tags and deployment manifest tags from one rule to prevent stale deployed images
 

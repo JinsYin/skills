@@ -27,4 +27,4 @@ COPY . ./
 RUN pnpm build
 ```
 
-Install in strict lockfile mode (`--frozen-lockfile` / `npm ci` / `mvn -o`), or cache hits can still resolve different versions from local dev.
+Install in strict lockfile mode (`--frozen-lockfile` / `npm ci` / `mvn -o`), or cache hits can still resolve different versions from local dev. Pin a mirror-present version in the lockfile when a mirror returns 404 — never add a local-only fallback to a public registry (`registry.npmjs.org`), which lets local builds pass while air-gapped CI fails 404 on the same lockfile.

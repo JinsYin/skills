@@ -15,7 +15,7 @@ Drone switches execution mode implicitly across whole pipeline:
 Rules:
 
 1. **With fan-in step** (archive upload, manifest check): independent builds (`build-<module>`) omit `depends_on` to run parallel; fan-in lists every upstream step in `depends_on`.
-2. **Without fan-in step**: add `depends_on: [clone]` on independent builds to trigger DAG parallelism instead of sequential run.
+2. **Without fan-in step**: add `depends_on` listing `clone` on independent builds to trigger DAG parallelism instead of sequential run.
 3. **Mode-switch audit**: when adding first `depends_on` to sequential pipeline, audit remaining steps — every step reading prior workspace output must declare its own `depends_on`.
 
 **Example (semi-offline archive upload waiting on parallel Kaniko builds):**
@@ -28,7 +28,9 @@ steps:
       tar_path: /drone/src/dist/images/app-api-${DRONE_TAG:-latest}.tar
       # ...other kaniko settings
     when:
-      event: [push, tag]
+      event:
+        - push
+        - tag
 
   - name: build-frontend
     image: plugins/kaniko:1.13.7
@@ -36,7 +38,9 @@ steps:
       tar_path: /drone/src/dist/images/app-frontend-${DRONE_TAG:-latest}.tar
       # ...other kaniko settings
     when:
-      event: [push, tag]
+      event:
+        - push
+        - tag
 
   # 汇总所有镜像归档与 deploy 产物并上传文件服务；依赖全部镜像构建完成
   - name: upload-artifacts
@@ -53,5 +57,7 @@ steps:
       - build-api
       - build-frontend
     when:
-      event: [push, tag]
+      event:
+        - push
+        - tag
 ```

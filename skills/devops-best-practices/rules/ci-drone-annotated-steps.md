@@ -11,6 +11,7 @@ tags: ci, drone, comments, maintainability
 
 1. **File header**: title (`<Project> CI Pipeline（Drone CI + kaniko）`), purpose, per-step overview, trigger summary.
 2. **Before each step**: 1–4 lines covering role, parallelism/`depends_on`, trigger scope (`promote`/tag-only), required Drone secret names, caveats (`MODULE=` arg, Maven `-s`, etc.).
+3. **Block-style YAML**: write mappings and `- item` lists across lines (`platform`, `trigger`, `depends_on`, `from_secret`, `tags`, `when`) — skip inline `{}`/`[]` flow syntax so diffs stay clean and nested secrets/anchors stay readable.
 
 ```yaml
 # <Project> CI Pipeline（Drone CI + kaniko）

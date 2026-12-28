@@ -10,7 +10,7 @@ Keep `.drone.yml` to 4 steps (`build-<svc>...`, `deploy-uat`, `deploy-prod`) so 
 |---|---|---|---|
 | `push` to `refs/heads/master` | `build-*` → `deploy-uat` | `latest` | Yes |
 | `tag` on `refs/tags/*` | `build-*` | `${DRONE_TAG}` | Yes |
-| `promote` (`target: prod`, `ref: refs/tags/*`) | `deploy-prod` (`depends_on: [clone]`) | `${DRONE_TAG}` | No |
+| `promote` (`target: prod`, `ref: refs/tags/*`) | `deploy-prod` (`depends_on` listing `clone`) | `${DRONE_TAG}` | No |
 
 - **Branch-promote trade-off**: Drone `when:` AND-only per step; `drone/envsubst` omits `${var:+alt}` (`ci-explicit-event-scope`). For tagless `master` promotes without extra build steps, push dual tags (`${DRONE_TAG:-latest}` + `sha-${DRONE_COMMIT_SHA:0:8}`) + registry retention rules pruning old `sha-*` tags.
 - **Deploy tool image**: pin `alpine/k8s:<minor>` matching cluster K8s minor (±1) under `global-variables:` (`DEPLOY_IMAGE`, `ci-anchor-repeated-values`). Air-gapped CI: mirror via offline `save`/`load`/`push` preserving `<namespace>/<repo>` + public visibility or Runner pull auth (`ci-build-inside-container`).
