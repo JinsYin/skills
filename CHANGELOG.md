@@ -26,6 +26,8 @@
 
 ### Changed
 
+- **`self-improve` Step 2 按 `source` 查询 `skills-lock.json` 匹配键名而非整读锁文件**：`skills/self-improve/SKILL.md` Step 2 补充仅查询匹配键名的指引，避免在含数十个第三方技能条目的项目中整读 `skills-lock.json` 引发 `BIG-RESULT` 上下文膨胀或超长输出中间截断漏判（#126）。
+
 - **`design-to-code` Re-entry 改为先基于 `progress.md` 源提交查 `git diff` 定向读取**：`skills/design-to-code/SKILL.md` 在 Step 2 `.design-to-code/progress.md` 补充 `source commit` 记录，并在 `### Re-entry on a wired app` 明确先运行 `git diff`（`proto` worktree 下为 `git -C .worktrees/proto diff`）仅读取变更 hunk 或目标行号范围，避免增量还原时整文件读取几十 KB 未改动的 `DESIGN.md` 与原型源码（#106）。
 
 - **setup-rules Core `PROMPTS.md` 约定改为直接末尾追加或仅读尾部**：`skills/setup-rules/assets/conventions/core.md` 将 `Log to root PROMPTS.md` 调整为 `Append to root PROMPTS.md` 并补充 `append directly or read tail only to avoid loading history`，避免长会话收口从第 1 行整读不断增长的历史提示词表触发 `BIG-RESULT` 上下文膨胀（#105）。
