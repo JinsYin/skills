@@ -19,11 +19,12 @@ Keep `.drone.yml` to 4 steps (`build-<svc>...`, `deploy-uat`, `deploy-prod`) so 
 
 Store per-env `.env` as single-line Base64 in CI secret store (`deploy_env_<env>`); skip Git `deploy` branch (repo-wide read leaks secrets, drifts on rollback).
 
-1. **Template (`deploy/k8s/deploy.env.example`)**: mirror root `.env.example` exact grouping + key order — shared defaults inline, per-env overlay overrides commented, Secret keys commented in place + active `CHANGE_ME` entries in dedicated Secret block.
+1. **Template (`deploy/k8s/deploy.env.example`)**: mirror root `.env.example` exact grouping + key order — shared defaults inline, per-env overlay overrides commented, Secret keys commented in place + active `CHANGE_ME` entries in dedicated Secret block; add deploy-time resource-patch block (`INGRESS_HOST=CHANGE_ME` when domains vary or aren't fixed in Git, optional `SERVER_HOST_ALIASES=`) kept out of ConfigMap/Secret.
 2. **Dynamic allowlist split (`deploy/scripts/ci-deploy.sh`)**:
    - Parse allowed ConfigMap keys from `deploy/k8s/base/configmap.yaml` and required Secret keys from `deploy/k8s/base/secret.example.yaml` at runtime as single source of truth.
    - Render in `umask 077` temp dir with `trap ... EXIT` cleanup; copy `deploy/k8s/{base,overlays}` for Kustomize root limits without dirtying Git.
    - Emit JSON Strategic Merge Patch (`cm-patch.json`) for ConfigMap (avoids `sed` escaping + `configMapGenerator` empty-value fallback) + separate `Secret`.
+   - **Configurable Ingress host**: when domains aren't fixed in Git, set `host: CHANGE_ME` in Kustomize overlays + Helm `values-<env>.yaml` (preserves `k8s-parity.py` and `--set host=...`; blocks unconfigured deploys); in `ci-deploy.sh`, validate `INGRESS_HOST` as lowercase RFC 1123 or `*.domain` wildcard (reject IP/scheme/port/path; optional fallback to public base URL host when blank) and apply JSON 6902 patch on `/spec/rules/0/host`.
    - Guardrails: fail fast on unknown keys, leftover `CHANGE_ME`, `kind: Secret` in Kustomize output, namespace mismatch, or `prod` + `latest`; suppress secret echo.
    - Strict POSIX `sh` / BusyBox `awk` (`\047` over `\x27`, `tr -d '\r\n'` on `base64`).
 3. **Rollout order & triggers**:
