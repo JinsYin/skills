@@ -70,6 +70,7 @@
 
 ### Fixed
 
+- **nestjs-best-practices `db-gauss-driver-selection` 补充锁定 `gaussdb-nodejs-protocol@0.2.3`**：在 `rules/db-gauss-driver-selection.md` 的声明表与根 `pnpm.overrides` 示例中新增 `"gaussdb-nodejs-protocol": "0.2.3"`，防止 `gaussdb-nodejs@0.2.3` 凭 `^0.2.3` 漂移至未同步到 `npmmirror`/内网镜像源的 `0.2.4`（仅增 `0.2.3` 未使用的 SM3 鉴权）导致内网 CI 构建 404（含共享可选 `pg` peer 快照的同仓 `drizzle-orm` 应用），并重建 `skills/nestjs-best-practices/AGENTS.md`（#119）。
 - **addyspec `Supplements` 视觉冻结脚本路径改为 `<app>/scripts/visual-freeze.sh` 适配 monorepo**：将 `skills/addyspec/SKILL.md` 的 `design-to-code` 与 `plan` 两处 `scripts/visual-freeze.sh` 改为 `<app>/scripts/visual-freeze.sh`（首次出现注明 `<app>` 为仓库根或 monorepo 前端目录），与 `design-to-code` 及 `setup-rules` 保持一致（#116）。
 - **setup-rules 视觉冻结脚本路径改为 `<app>/scripts/visual-freeze.sh` 适配 monorepo**：将 `skills/setup-rules/assets/conventions/prototype.md` 及 `sdd/{addy,matt,superpowers}.md` 共 5 处裸路径 `scripts/visual-freeze.sh` 统一改为 `<app>/scripts/visual-freeze.sh`（在 `prototype.md` 注明 `<app>` 为仓库根或 monorepo 前端目录），与 `design-to-code` 目录约定对齐，消除 monorepo 下误探测根路径报错（#115）。
 - **gsdspec 补充 Antigravity 运行时适配并统一 plan-phase Context7 主上下文核证口径**：`SKILL.md` 将 `## Codex adapter` 扩展为 `## Runtime adapters (Codex / Antigravity)`，明确 Antigravity 下走 `.agents/skills/gsd-<name>/SKILL.md`（或 `.claude/skills/gsd-<name>/SKILL.md`）并优先解析项目本地 `.agents/gsd-core/` 或 `.claude/gsd-core/`（覆盖上游硬编码 `@~/.claude/gsd-core/...` 避免读文件报错），同时映射 `ask_question` / `invoke_subagent`；`references/plan.md` `--plan-phase` Step 1 改为遵循 `common.md` §D 在主上下文先完成外部技术文档核证再传入研究阶段，消除与 §D「禁止经子 Agent 查 Context7」的内部矛盾（#112）。
