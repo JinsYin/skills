@@ -24,6 +24,8 @@
 
 ### Changed
 
+- **`addyspec` `debug` 排查根因后交由 `/addyspec quick` 修复**：`skills/addyspec/SKILL.md` 的 `Dispatch` 表为 `debug` 补充 `incremental-implementation` 依赖与交接说明，`Supplements` 明确 `debugging-and-error-recovery` 仅用于复现与根因定位、修复统一经 `/addyspec quick`（`references/quick.md`）落盘 `tasks/quick/`；保留根因与修复选项确认门禁（明确要求直接修复时跳过确认），只排查/无需改代码时汇报后停止、架构或多模块大改造时提示改走 `/addyspec spec` + `/addyspec plan`，其余情况在当前会话直接执行 `references/quick.md` 并将根因、确认方案、影响范围与验证项写入 `plan.md`（跳过已确认项重复访谈）。
+
 - **`addyspec` `build auto` 自动批准计划并直接实施**：`SKILL.md` 明确 `Supplements` 在冲突时优先于上游命令文本，更新 `Dispatch` 表 `build` 说明并在 `Supplements` 规定调用 `/addyspec build`（含 `auto`/`all`）即视为批准计划——`build auto`/`all` 不再在 Step 4（或 Step 3 新生成计划后的确认环节）停下等待计划确认，若 `tasks/plan.md` 状态尚未批准（非 `Approved`/`In Progress`/`Completed`）则自动更新为 `Approved`，将未提交的 `tasks/plan.md`（及新建或未提交的 `tasks/todo.md`）作为单独前置提交后直接进入 Step 5 执行，同时保留 Steps 1–3 与 Step 6 的既有停下条件。
 
 - **setup-rules 遗留迁移支持检测并删除项目根目录 `skillsw`**：`setup_rules.py` 将项目根目录 `./skillsw` 纳入遗留文件迁移检测（校验内容签名识别历史 `setup-rules` 分发脚本及 `skills-wrapper` 包装脚本，跳过符号链接）；在 `setup-rules`、`update`、`auto-update` 及 `prototype`/`showcase` 工作树预设中自动计划删除已识别脚本（交互模式于 `plan` 清单展示删除并待确认，工作树 `quick-plan` 同步预演并由 `quick-apply` 自动提交删除），若内容无法识别则报错或跳过并提示手动处理或通过 `remove_paths` 显式移除；`SKILL.md` 同步补充 `skillsw` 清理与冲突跳过说明。
