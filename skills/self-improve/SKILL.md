@@ -21,7 +21,7 @@ Digest marks `USER*` (possible correction), `ERROR`, `REJECTED`, `[retry xN]`, `
 
 ## 2. Scope
 
-Candidate skills = skills used in evidence (Skill call, slash command, `SKILL-LOADED`, or reading/editing skill's own files) ∩ upstream skills: entries in project's `skills-lock.json` with `source` `jinsyin/skills` (case-insensitive), or load path inside a `jinsyin/skills` checkout. Lessons owned by no loaded skill can still justify new skill. `self-improve` always candidate (step 6). Third-party skills out of scope, except one tagged `HEAVY-SKILL via=manual`: retrospect its call details for lessons belonging in a `setup-rules` convention, since its files can't change here. Everything else (other third-party skills, project's own code) → final summary only.
+Candidate skills = skills used in evidence (Skill call, slash command, `SKILL-LOADED`, or reading/editing skill's own files) ∩ upstream skills: entries in project's `skills-lock.json` with `source` `jinsyin/skills` (case-insensitive; query matching keys, full lockfile bloats or truncates on large skill sets), or load path inside a `jinsyin/skills` checkout. Lessons owned by no loaded skill can still justify new skill. `self-improve` always candidate (step 6). Third-party skills out of scope, except one tagged `HEAVY-SKILL via=manual`: retrospect its call details for lessons belonging in a `setup-rules` convention, since its files can't change here. Everything else (other third-party skills, project's own code) → final summary only.
 
 ## 3. Extract lessons
 
